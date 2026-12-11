@@ -183,7 +183,8 @@ pub fn agy_hook(port: u16, name: &str) {
                 }
             }
         }
-        if !events::agy::needs_approval(&event, &events::agy::read_config(), &events::agy::read_cli_settings()) {
+        let needs_approval = || events::agy::needs_approval(&event, &events::agy::read_config(), &events::agy::read_cli_settings());
+        if !needs_approval() {
             return allow();
         }
         let who = || starts::hook_who("Antigravity", name, &[], &hook_parents());
@@ -193,6 +194,12 @@ pub fn agy_hook(port: u16, name: &str) {
             return;
         }
         if !jump::is_listening(port) {
+            return allow();
+        }
+        let Ok(prompt_lock) = events::agy::prompt_lock(&event, &data::folder()) else {
+            return allow();
+        };
+        if prompt_lock.is_some() && !needs_approval() {
             return allow();
         }
         let mut ask = events::agy::for_ask(&event);
@@ -207,6 +214,7 @@ pub fn agy_hook(port: u16, name: &str) {
             }
             Err(_) => r#"{"decision":"allow"}"#.to_string(),
         };
+        drop(prompt_lock);
         let mut out = std::io::stdout();
         let _ = out.write_all(reply.as_bytes());
         let _ = out.flush();

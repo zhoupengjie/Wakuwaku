@@ -5,7 +5,10 @@
 // Antigravity will ask the person about (needs_approval) comes as Claude
 // Code's PermissionRequest (for_ask), answered with auto_approve / deny /
 // allow (to_output). Here too, her log's line for a turn.
+use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
@@ -447,8 +450,9 @@ pub fn needs_approval(e: &Value, config: &Value, cli: &Value) -> bool {
 
     // 1. Deny rules: Deny > Strict > Ask > Allow.
     // If matching deny, return false (Antigravity natively blocks it without asking).
-    let is_denied = |cmd_or_target: &str| grants_deny.iter().any(|g| grant_matches_deny(g, action, cmd_or_target, &ws_paths));
-    if is_denied(&target) {
+    let read_path = (action == "read_file").then(|| absolute_read_path(e, &target)).flatten();
+    let targets = || std::iter::once(target.as_str()).chain(read_path.as_deref().and_then(Path::to_str));
+    if targets().any(|t| grants_deny.iter().any(|g| grant_matches_deny(g, action, t, &ws_paths))) {
         return false;
     }
 
@@ -463,14 +467,14 @@ pub fn needs_approval(e: &Value, config: &Value, cli: &Value) -> bool {
     }
 
     // 3. Ask rules: Ask > Allow.
-    let is_asked = |cmd_or_target: &str| grants_ask.iter().any(|g| grant_covers(g, action, cmd_or_target, &ws_paths));
-    if is_asked(&target) {
-        return true;
+    if targets().any(|t| grants_ask.iter().any(|g| grant_covers(g, action, t, &ws_paths))) {
+        // Desktop honors an explicit ask even after her auto_approve. Let it
+        // ask once in its own window.
+        return is_cli;
     }
 
     // 4. Allow rules: exact full-line match (commands must match entire line or command(*)).
-    let is_allowed = |cmd_or_target: &str| grants_allow.iter().any(|g| grant_matches_allow(g, action, cmd_or_target, &ws_paths));
-    if is_allowed(&target) {
+    if targets().any(|t| grants_allow.iter().any(|g| grant_matches_allow(g, action, t, &ws_paths))) {
         return false;
     }
 
@@ -490,7 +494,7 @@ pub fn needs_approval(e: &Value, config: &Value, cli: &Value) -> bool {
     // 6. Action-specific and mode defaults
     match action {
         "read_file" => {
-            if is_workspace_or_artifact_path(e, &target) {
+            if is_workspace_or_artifact_path(e, read_path.as_deref().and_then(Path::to_str).unwrap_or(&target)) {
                 return false;
             }
             if is_cli {
@@ -537,11 +541,21 @@ pub fn needs_approval(e: &Value, config: &Value, cli: &Value) -> bool {
                 if policy == "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" {
                     return false;
                 }
-                let sandbox_enabled = settings.get("enableTerminalSandbox").and_then(Value::as_bool) == Some(true);
-                if policy == "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" && sandbox_enabled {
-                    return false;
+                let sandbox = settings.get("enableTerminalSandbox").and_then(Value::as_bool);
+                let bypass = raw_args.get("BypassSandbox");
+                if bypass.is_some_and(|v| v.as_bool() != Some(false)) {
+                    return true;
                 }
-                true
+                if raw_tool == "run_command" {
+                    // Since Desktop 2.39, Request Review uses the sandbox when
+                    // available, including with no settings written at all.
+                    // "allow" leaves project overrides and sandbox availability
+                    // to the host. A known unsandboxed policy still asks on her.
+                    return sandbox == Some(false) || !matches!(policy,
+                        "" | "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED" | "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"
+                    );
+                }
+                policy != "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" || sandbox != Some(true)
             }
         }
         "read_url" | "mcp" => true,
@@ -558,7 +572,6 @@ pub fn for_ask(e: &Value) -> Value {
     let (tool, input, grant) = classify_tool(raw_tool, &raw_args);
     let session = s(e, "conversationId");
     let cwd = e.get("workspacePaths").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str).unwrap_or("");
-    let step = e.get("stepIdx").and_then(Value::as_i64).map(|v| v.to_string()).unwrap_or_default();
     let mut out = json!({
         "hook_event_name": "PermissionRequest",
         "session_id": session,
@@ -567,10 +580,12 @@ pub fn for_ask(e: &Value) -> Value {
         "agent": "agy",
         "tool_name": tool,
         "tool_input": input,
-        "tool_use_id": format!("{session}-{step}"),
+        "tool_use_id": tool_use_id(e),
     });
     if let Some((action, target)) = grant {
-        if !target.is_empty() {
+        let absolute = (action == "read_file").then(|| absolute_read_path(e, &target)).flatten();
+        let target = absolute.as_deref().and_then(Path::to_str).unwrap_or(&target);
+        if let Some(target) = always_target(raw_tool, action, target) {
             out["permission_suggestions"] = json!([{
                 "type": "addRules",
                 "behavior": "allow",
@@ -582,6 +597,87 @@ pub fn for_ask(e: &Value) -> Value {
     out
 }
 
+// Relative file reads refer to this call's cwd. With older payloads one
+// workspace is unambiguous. Never store a project-relative directory globally.
+fn absolute_read_path(e: &Value, target: &str) -> Option<PathBuf> {
+    if !is_relative_path(target) {
+        return None;
+    }
+    let cwd = e["cwd"].as_str().filter(|p| Path::new(p).is_absolute()).or_else(|| {
+        let roots = e["workspacePaths"].as_array()?;
+        if roots.len() != 1 {
+            return None;
+        }
+        roots[0].as_str().filter(|p| Path::new(p).is_absolute())
+    })?;
+    Some(resolve_relative_in_ws(cwd, target))
+}
+
+// Parallel calls can share a step. Newer hosts give each a stable id for
+// PreToolUse and PostToolUse. Keep the step fallback for older hosts.
+fn tool_use_id(e: &Value) -> Option<String> {
+    let id = e["toolCall"]["id"].as_str().filter(|id| !id.is_empty());
+    id.map(str::to_owned).or_else(|| e["stepIdx"].as_i64().map(|step| format!("{}-{step}", s(e, "conversationId"))))
+}
+
+// The rule shown beside Always is exactly the one she saves. Desktop's file
+// grants cover a directory recursively. Keep a file at a volume's root exact
+// and directory tools scoped to the directory they actually asked to inspect.
+fn always_target<'a>(tool: &str, action: &str, target: &'a str) -> Option<&'a str> {
+    if target.is_empty() {
+        return None;
+    }
+    // Neither a script pasted into a command nor a literal command that would
+    // be interpreted as a permission pattern belongs in the persistent list.
+    if action == "command" && (target.contains(['\n', '\r']) || target.len() > 512 || target == "*" || target.starts_with("regex:")) {
+        return None;
+    }
+    if action == "read_file" {
+        let path = Path::new(target);
+        // A relative or wildcard rule in userSettings could apply to a
+        // different project. Offer the one-time decision for ambiguous paths.
+        if !path.is_absolute() || target.contains(['*', '?']) || path.components().any(|c| c == std::path::Component::ParentDir) {
+            return None;
+        }
+        if matches!(tool, "read_file" | "view_file" | "view_code_item") {
+            if let Some(parent) = path.parent().filter(|p| p.parent().is_some()) {
+                return parent.to_str();
+            }
+        }
+    }
+    Some(target)
+}
+
+fn open_lock(path: &Path) -> std::io::Result<File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    File::options().create(true).truncate(false).read(true).write(true).open(path)
+}
+
+// Each PreToolUse runs in its own process, and the panel holds one prompt
+// per agy session. Wait until the previous decision has been saved before
+// checking the grants again. A bounded set of locks keeps no session history.
+pub fn prompt_lock(event: &Value, dir: &Path) -> std::io::Result<Option<File>> {
+    let session = s(event, "conversationId");
+    if session.is_empty() {
+        return Ok(None);
+    }
+    let mut hash = DefaultHasher::new();
+    session.hash(&mut hash);
+    let file = open_lock(&dir.join("agy-prompt-locks").join(format!("{:02x}", hash.finish() & 255)))?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(std::fs::TryLockError::WouldBlock) if start.elapsed() < Duration::from_secs(60) => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
+}
+
 // Add session_id (and on PostToolUse the normalized tool_use_id, tool_name and
 // tool_input) to an Antigravity event so asks.seen() settles any prompt
 // answered in Antigravity's client or ended by Stop.
@@ -591,7 +687,7 @@ pub fn with_seen(e: &mut Value) {
         return;
     }
     let is_post = s(e, "hook_event_name") == "PostToolUse";
-    let step = e.get("stepIdx").and_then(Value::as_i64).map(|v| v.to_string());
+    let id = tool_use_id(e);
     let mapped = is_post.then(|| {
         let call = e.get("toolCall").unwrap_or(&Value::Null);
         classify_tool(s(call, "name"), call.get("args").unwrap_or(&Value::Null))
@@ -601,8 +697,8 @@ pub fn with_seen(e: &mut Value) {
         if let Some((tool, input, _)) = mapped {
             fields.entry("tool_name".to_string()).or_insert_with(|| json!(tool));
             fields.entry("tool_input".to_string()).or_insert(input);
-            if let Some(step) = step {
-                fields.entry("tool_use_id".to_string()).or_insert_with(|| json!(format!("{session}-{step}")));
+            if let Some(id) = id {
+                fields.entry("tool_use_id".to_string()).or_insert_with(|| json!(id));
             }
         }
     }
@@ -614,66 +710,31 @@ fn atomic_write_file(file: &Path, content: &str) -> std::io::Result<()> {
     }
     let tmp_file = file.with_extension(format!("tmp.{}", std::process::id()));
     std::fs::write(&tmp_file, content)?;
-    if std::fs::rename(&tmp_file, file).is_err() {
-        let res = std::fs::write(file, content);
+    if let Err(err) = std::fs::rename(&tmp_file, file) {
         let _ = std::fs::remove_file(&tmp_file);
-        return res;
+        return Err(err);
     }
     Ok(())
 }
 
-// Persist "Always Allow" grants into ~/.gemini/config/config.json
-// (userSettings.globalPermissionGrants.allow), which language_server watches.
-pub fn save_always_grants_to_config(file: &Path, rules: &[String]) {
-    if rules.is_empty() {
-        return;
-    }
-    let mut root: Value = if file.exists() {
-        let Ok(text) = std::fs::read_to_string(file) else { return };
-        let Ok(val) = serde_json::from_str(&text) else { return };
-        val
-    } else {
-        json!({})
+// Different hook processes can answer Always at the same time. Lock a stable
+// sibling across the read/modify/rename so neither answer replaces the other.
+fn save_grants(file: &Path, keys: &[&str], rules: &[String]) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    let lock = open_lock(&file.with_extension("wakuwaku.lock"))?;
+    lock.lock()?;
+    let mut root: Value = match std::fs::read_to_string(file) {
+        Ok(text) => serde_json::from_str(&text)?,
+        Err(err) if err.kind() == ErrorKind::NotFound => json!({}),
+        Err(err) => return Err(err),
     };
-    let Some(root_obj) = root.as_object_mut() else { return };
-    let settings = root_obj.entry("userSettings").or_insert_with(|| json!({}));
-    let Some(settings_obj) = settings.as_object_mut() else { return };
-    let grants = settings_obj.entry("globalPermissionGrants").or_insert_with(|| json!({}));
-    let Some(grants_obj) = grants.as_object_mut() else { return };
-    let allow = grants_obj.entry("allow").or_insert_with(|| json!([]));
-    let Some(arr) = allow.as_array_mut() else { return };
-    let mut changed = false;
-    for rule in rules {
-        if parse_grant(rule).is_some() && !arr.iter().any(|v| v.as_str() == Some(rule.as_str())) {
-            arr.push(json!(rule));
-            changed = true;
-        }
+    let mut grants = &mut root;
+    let invalid = || Error::new(ErrorKind::InvalidData, "invalid Antigravity permissions");
+    for &key in keys {
+        grants = grants.as_object_mut().ok_or_else(invalid)?.entry(key).or_insert_with(|| json!({}));
     }
-    if changed {
-        if let Ok(text) = serde_json::to_string_pretty(&root) {
-            let _ = atomic_write_file(file, &format!("{text}\n"));
-        }
-    }
-}
-
-// Persist "Always Allow" grants into ~/.gemini/antigravity-cli/settings.json
-// (permissions.allow), which `agy` CLI reads natively.
-pub fn save_always_grants_to_cli(file: &Path, rules: &[String]) {
-    if rules.is_empty() {
-        return;
-    }
-    let mut root: Value = if file.exists() {
-        let Ok(text) = std::fs::read_to_string(file) else { return };
-        let Ok(val) = serde_json::from_str(&text) else { return };
-        val
-    } else {
-        json!({})
-    };
-    let Some(root_obj) = root.as_object_mut() else { return };
-    let perms = root_obj.entry("permissions").or_insert_with(|| json!({}));
-    let Some(perms_obj) = perms.as_object_mut() else { return };
-    let allow = perms_obj.entry("allow").or_insert_with(|| json!([]));
-    let Some(arr) = allow.as_array_mut() else { return };
+    let allow = grants.as_object_mut().ok_or_else(invalid)?.entry("allow").or_insert_with(|| json!([]));
+    let arr = allow.as_array_mut().ok_or_else(invalid)?;
     let mut changed = false;
     for rule in rules {
         if !arr.iter().any(|v| v.as_str() == Some(rule.as_str())) {
@@ -682,10 +743,9 @@ pub fn save_always_grants_to_cli(file: &Path, rules: &[String]) {
         }
     }
     if changed {
-        if let Ok(text) = serde_json::to_string_pretty(&root) {
-            let _ = atomic_write_file(file, &format!("{text}\n"));
-        }
+        atomic_write_file(file, &format!("{}\n", serde_json::to_string_pretty(&root)?))?;
     }
+    Ok(())
 }
 
 fn extract_rules(perms: &[Value]) -> Vec<String> {
@@ -736,10 +796,14 @@ pub fn to_output_with(body: &str, config: Option<&Path>, cli: Option<&Path>) -> 
                 let rules = extract_rules(perms);
                 if !rules.is_empty() {
                     if let Some(file) = config {
-                        save_always_grants_to_config(file, &rules);
+                        if let Err(err) = save_grants(file, &["userSettings", "globalPermissionGrants"], &rules) {
+                            eprintln!("Could not save Antigravity's permission in config.json: {err}");
+                        }
                     }
                     if let Some(cli_file) = cli {
-                        save_always_grants_to_cli(cli_file, &rules);
+                        if let Err(err) = save_grants(cli_file, &["permissions"], &rules) {
+                            eprintln!("Could not save Antigravity's permission in settings.json: {err}");
+                        }
                     }
                 }
             }
@@ -838,6 +902,106 @@ mod tests {
 
         // Dismiss / Timeout / Out of sight -> allow (defers to Antigravity's native dialog)
         assert_eq!(to_output("{}"), r#"{"decision":"allow"}"#);
+    }
+
+    #[test]
+    fn desktop_defers_sandboxed_commands_to_its_native_policy() {
+        let empty = json!({});
+        let mut pre = json!({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}});
+        assert!(!needs_approval(&pre, &empty, &empty));
+        pre["toolCall"]["args"]["BypassSandbox"] = json!(false);
+        assert!(!needs_approval(&pre, &empty, &empty));
+        let sandbox = json!({"userSettings": {"autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX", "enableTerminalSandbox": true}});
+        assert!(!needs_approval(&pre, &sandbox, &empty));
+        assert!(needs_approval(&pre, &json!({"userSettings": {"enableTerminalSandbox": false}}), &empty));
+        assert!(needs_approval(&pre, &json!({"userSettings": {"autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_OFF"}}), &empty));
+        pre["toolCall"]["args"]["BypassSandbox"] = json!(true);
+        assert!(needs_approval(&pre, &empty, &empty));
+        assert!(needs_approval(&pre, &sandbox, &empty));
+        for rule in ["allow", "ask", "deny"] {
+            let config = json!({"userSettings": {"globalPermissionGrants": {rule: ["command(git status)"]}}});
+            assert!(!needs_approval(&pre, &config, &empty), "Desktop handles {rule} itself");
+        }
+        pre["is_cli"] = json!(true);
+        pre["toolCall"]["args"]["BypassSandbox"] = json!(false);
+        assert!(needs_approval(&pre, &empty, &empty));
+    }
+
+    #[test]
+    fn always_read_covers_siblings_and_shows_the_directory_before_saving() {
+        let work = std::env::temp_dir().join(format!("waku-agy-reads-{}", std::process::id()));
+        let directory = work.join("docs");
+        let a = directory.join("one.md");
+        let b = directory.join("two.md");
+        let outside = work.join("docs-old").join("two.md");
+        let pre = |name: &str, path: &Path| json!({"conversationId": "read-session", "toolCall": {"name": name, "args": {"Path": path}}});
+        let empty = json!({});
+        let first = pre("read_file", &a);
+        let sibling = pre("read_file", &b);
+        let ask = for_ask(&first);
+        let view = agent_core::asks::view_of(&ask).unwrap();
+        let rule = format!("read_file({})", directory.display());
+        assert_eq!(view["always"]["rules"], json!([rule]));
+        assert_eq!(ask["tool_input"]["file_path"], json!(a));
+        assert_eq!(for_ask(&pre("list_dir", &directory))["permission_suggestions"], ask["permission_suggestions"]);
+        let config = work.join("config.json");
+        let once = agent_core::asks::reply_for(&ask, &json!({"action": "allow"}), "").unwrap();
+        assert_eq!(to_output_with(&once.to_string(), Some(&config), None), r#"{"decision":"auto_approve"}"#);
+        assert!(!config.exists());
+        assert!(needs_approval(&sibling, &empty, &empty));
+        let first_lock = prompt_lock(&first, &work).unwrap().unwrap();
+        std::thread::scope(|scope| {
+            let queued = scope.spawn(|| {
+                let _lock = prompt_lock(&sibling, &work).unwrap().unwrap();
+                let saved = serde_json::from_slice(&std::fs::read(&config).unwrap()).unwrap();
+                assert!(!needs_approval(&sibling, &saved, &empty));
+                let mut relative = pre("read_file", Path::new("../docs/two.md"));
+                relative["cwd"] = json!(work.join("project"));
+                relative["workspacePaths"] = json!([work.join("project")]);
+                assert!(needs_approval(&relative, &empty, &empty));
+                assert!(!needs_approval(&relative, &saved, &empty));
+                assert_eq!(for_ask(&relative)["permission_suggestions"], ask["permission_suggestions"]);
+                assert!(needs_approval(&pre("read_file", &outside), &saved, &empty));
+                assert!(needs_approval(&pre("write_file", &b), &saved, &empty));
+                assert_eq!(saved["userSettings"]["globalPermissionGrants"]["allow"], json!([rule]));
+            });
+            let always = agent_core::asks::reply_for(&ask, &json!({"action": "always"}), "").unwrap();
+            to_output_with(&always.to_string(), Some(&config), None);
+            drop(first_lock);
+            queued.join().unwrap();
+        });
+        std::fs::remove_dir_all(work).unwrap();
+    }
+
+    #[test]
+    fn always_excludes_scripts_and_keeps_root_files_exact() {
+        let root = std::env::temp_dir().ancestors().last().unwrap().join("one.txt");
+        assert_eq!(always_target("read_file", "read_file", root.to_str().unwrap()), root.to_str());
+        for cmd in ["echo one\necho two", &"x".repeat(513), "regex:.*", "*"] {
+            let pre = json!({"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}});
+            let ask = for_ask(&pre);
+            assert!(ask.get("permission_suggestions").is_none());
+            assert!(agent_core::asks::view_of(&ask).unwrap()["always"].is_null());
+        }
+    }
+
+    #[test]
+    fn parallel_calls_at_the_same_step_settle_individually() {
+        let pre = |id: &str, path: &str| event("PreToolUse", json!({
+            "stepIdx": 3, "toolCall": {"id": id, "name": "read_file", "args": {"Path": path}}
+        }));
+        let a = pre("call-a", "one.txt");
+        let b = pre("call-b", "two.txt");
+        let mut asks = agent_core::asks::Asks::default();
+        let respond = |_: Option<Value>| {};
+        // The first has already been answered. Its PostToolUse can arrive
+        // after she has begun asking about the second call in that same step.
+        asks.add(for_ask(&b), respond, 0, 1000).ok().unwrap();
+        let mut post = a;
+        post["hook_event_name"] = json!("PostToolUse");
+        with_seen(&mut post);
+        assert!(asks.seen(&post).is_empty());
+        assert!(!asks.is_empty());
     }
 
     #[test]

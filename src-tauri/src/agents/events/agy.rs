@@ -547,12 +547,13 @@ pub fn needs_approval(e: &Value, config: &Value, cli: &Value) -> bool {
                     return true;
                 }
                 if raw_tool == "run_command" {
-                    // Since Desktop 2.39, Request Review uses the sandbox when
-                    // available, including with no settings written at all.
+                    // Auto and Request Review use the sandbox by default.
                     // "allow" leaves project overrides and sandbox availability
-                    // to the host. A known unsandboxed policy still asks on her.
+                    // to Desktop, including when it hasn't saved a policy yet.
                     return sandbox == Some(false) || !matches!(policy,
-                        "" | "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED" | "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"
+                        "" | "CASCADE_COMMANDS_AUTO_EXECUTION_UNSPECIFIED"
+                            | "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX"
+                            | "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO"
                     );
                 }
                 policy != "CASCADE_COMMANDS_AUTO_EXECUTION_PROCEED_IN_SANDBOX" || sandbox != Some(true)
@@ -925,6 +926,26 @@ mod tests {
         pre["is_cli"] = json!(true);
         pre["toolCall"]["args"]["BypassSandbox"] = json!(false);
         assert!(needs_approval(&pre, &empty, &empty));
+    }
+
+    #[test]
+    fn desktop_auto_defers_only_default_sandbox_commands() {
+        let empty = json!({});
+        let mut config = json!({"userSettings": {
+            "permissionPreset": "AGENT_PERMISSION_PRESET_AUTO",
+            "autoExecutionPolicy": "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO",
+            "enableTerminalSandbox": true
+        }});
+        let mut pre = json!({"toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}});
+        assert!(!needs_approval(&pre, &config, &empty));
+        pre["toolCall"]["args"]["BypassSandbox"] = json!(false);
+        assert!(!needs_approval(&pre, &config, &empty));
+
+        pre["toolCall"]["args"]["BypassSandbox"] = json!(true);
+        assert!(needs_approval(&pre, &config, &empty));
+        pre["toolCall"]["args"]["BypassSandbox"] = json!(false);
+        config["userSettings"]["enableTerminalSandbox"] = json!(false);
+        assert!(needs_approval(&pre, &config, &empty));
     }
 
     #[test]

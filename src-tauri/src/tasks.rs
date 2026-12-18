@@ -389,9 +389,8 @@ mod imp {
         got == 0 && cloaked != 0
     }
 
-    // Windows' own rules for a button. A window with no title has one too
-    // (DSH Desktop's has none): the page shows its program's name instead.
-    fn is_task(hwnd: Hwnd, me: u32) -> bool {
+    // A window with no title counts too (DSH Desktop's has none).
+    fn is_app_window(hwnd: Hwnd, me: u32) -> bool {
         // SAFETY: plain queries about a window being enumerated.
         unsafe {
             if IsWindowVisible(hwnd) == 0 || pid_of(hwnd) == me {
@@ -404,6 +403,33 @@ mod imp {
             }
         }
         !is_cloaked(hwnd) && !NOT_TASKS.contains(&class_of(hwnd).as_str())
+    }
+
+    // DeleteTab can take away just the button, leaving the window visible
+    // or minimized. AddTab clears the mark (zhoupengjie/Wakuwaku#160).
+    fn button_deleted(hwnd: Hwnd) -> bool {
+        // SAFETY: a plain query with a static property name.
+        unsafe { crate::win32::GetPropW(hwnd, windows_core::w!("ITaskList_Deleted").as_ptr()) != 0 }
+    }
+
+    fn is_task(hwnd: Hwnd, me: u32) -> bool {
+        is_app_window(hwnd, me) && !button_deleted(hwnd)
+    }
+
+    #[test]
+    fn delete_tab_and_add_tab_on_the_same_window() {
+        use crate::win32::{test_window, RemovePropW, SetPropW};
+        let hwnd = test_window();
+        let key = windows_core::w!("ITaskList_Deleted").as_ptr();
+        // SAFETY: only the test's own window and property.
+        unsafe {
+            assert!(!button_deleted(hwnd));
+            assert_ne!(SetPropW(hwnd, key, 1), 0);
+            assert!(button_deleted(hwnd));
+            assert_eq!(RemovePropW(hwnd, key), 1);
+            assert!(!button_deleted(hwnd));
+            DestroyWindow(hwnd);
+        }
     }
 
     extern "system" fn collect(hwnd: Hwnd, param: isize) -> i32 {
@@ -446,7 +472,7 @@ mod imp {
             .collect()
     }
 
-    // A window with a button maximized on this display (x, y, w, h): its
+    // An app window maximized on this display (x, y, w, h): its
     // middle there.
     pub fn maximized_on(mon: (i32, i32, i32, i32)) -> bool {
         let mut all: Vec<isize> = Vec::new();
@@ -455,7 +481,7 @@ mod imp {
         let me = std::process::id();
         all.into_iter().any(|h| {
             let hwnd = h as Hwnd;
-            if !maximized(h) || !is_task(hwnd, me) {
+            if !maximized(h) || !is_app_window(hwnd, me) {
                 return false;
             }
             let r = rect_of(hwnd);
@@ -464,7 +490,7 @@ mod imp {
         })
     }
 
-    // A window with a button, not minimized, reaching into this rect
+    // An app window, not minimized, reaching into this rect
     // (physical x, y, w, h) where it is seen: DWM's frame, without the
     // borders Windows draws round it for sizing that cannot be seen (some
     // 7 px a side), else its rect. Her island at the top of the screen
@@ -490,7 +516,7 @@ mod imp {
             if is_desktop(h) {
                 return false;
             }
-            if is_task(hwnd, me) {
+            if is_app_window(hwnd, me) {
                 return true;
             }
         }

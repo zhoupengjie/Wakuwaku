@@ -251,7 +251,9 @@ pub(super) static EXPLORER_PID: AtomicU32 = AtomicU32::new(0);
 // taskbar. A new one has ours set behind its tray (come_forward puts it
 // first again) and is counted (Restarts).
 pub(super) fn explorer_check() -> bool {
-    let pid = shell::explorer_pid();
+    let (tray, pid) = shell::explorer_tray_and_pid();
+    // The band can be made late, or made again in the same Explorer.
+    systray::sync_taskband(tray, pid);
     if pid == 0 || EXPLORER_PID.swap(pid, Ordering::SeqCst) == pid {
         return false;
     }

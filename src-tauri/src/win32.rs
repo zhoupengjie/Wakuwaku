@@ -285,6 +285,7 @@ extern "system" {
     pub fn GetForegroundWindow() -> Hwnd;
     pub fn GetMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32) -> i32;
     pub fn GetMonitorInfoW(monitor: *mut c_void, info: *mut MonitorInfo) -> i32;
+    pub fn GetPropW(hwnd: Hwnd, name: *const u16) -> Handle;
     pub fn GetShellWindow() -> Hwnd;
     pub fn GetSystemMetrics(index: i32) -> i32;
     pub fn GetWindow(hwnd: Hwnd, cmd: u32) -> Hwnd;
@@ -306,10 +307,12 @@ extern "system" {
     pub fn RegisterClassExW(class: *const WndClassExW) -> u16;
     pub fn RegisterWindowMessageW(name: *const u16) -> u32;
     pub fn ReleaseDC(hwnd: Hwnd, dc: isize) -> i32;
+    pub fn RemovePropW(hwnd: Hwnd, name: *const u16) -> Handle;
     pub fn SendInput(count: u32, inputs: *const Input, size: i32) -> u32;
     pub fn SendMessageTimeoutW(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize, flags: u32, ms: u32, result: *mut usize) -> isize;
     pub fn SetForegroundWindow(hwnd: Hwnd) -> i32;
     pub fn SetLayeredWindowAttributes(hwnd: Hwnd, key: u32, alpha: u8, flags: u32) -> i32;
+    pub fn SetPropW(hwnd: Hwnd, name: *const u16, data: Handle) -> i32;
     pub fn SetTimer(hwnd: Hwnd, id: usize, ms: u32, f: *const c_void) -> usize;
     pub fn SetWinEventHook(min: u32, max: u32, module: isize, func: WinEventProc, pid: u32, tid: u32, flags: u32) -> isize;
     pub fn SetWindowLongPtrW(hwnd: Hwnd, index: i32, value: isize) -> isize;
@@ -328,6 +331,17 @@ extern "system" {
     pub fn GetFileVersionInfoSizeW(name: *const u16, handle: *mut u32) -> u32;
     pub fn GetFileVersionInfoW(name: *const u16, handle: u32, len: u32, data: *mut c_void) -> i32;
     pub fn VerQueryValueW(block: *const c_void, sub: *const u16, buffer: *mut *mut c_void, len: *mut u32) -> i32;
+}
+
+// A message-only window for tests of shell properties. It can never
+// appear on the desktop or be found as the real tray.
+#[cfg(test)]
+pub fn test_window() -> Hwnd {
+    let hwnd_message = -3isize as Hwnd;
+    // SAFETY: a system class, no creation data. The test destroys it.
+    let hwnd = unsafe { CreateWindowExW(0, windows_core::w!("STATIC").as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, hwnd_message, 0, 0, std::ptr::null_mut()) };
+    assert!(!hwnd.is_null());
+    hwnd
 }
 
 #[cfg(test)]

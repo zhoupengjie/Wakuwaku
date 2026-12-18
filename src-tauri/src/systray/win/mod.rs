@@ -2,6 +2,7 @@
 // its thread and window, the icons it keeps; the icons' messages, those
 // only Explorer's tray holds, and the presses each in a file of its own.
 use crate::lock::Lock;
+use crate::win32::{GetPropW, RemovePropW, SetPropW};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
@@ -70,6 +71,8 @@ extern "system" {
     fn InSendMessageEx(reserved: *mut c_void) -> u32;
 }
 
+const WM_CREATE: u32 = 0x0001;
+const WM_DESTROY: u32 = 0x0002;
 const WM_COMMAND: u32 = 0x0111;
 const WM_SYSCOMMAND: u32 = 0x0112;
 const WM_HOTKEY: u32 = 0x0312;
@@ -339,6 +342,39 @@ pub fn explorers() -> Hwnd {
     crate::shell::explorer_tray() as Hwnd
 }
 
+// ITaskbarList::HrInit reads TaskbandHWND on the first Shell_TrayWnd.
+// Without it a program can fail at launch (zhoupengjie/Wakuwaku#159).
+// The tray icons come to hers, but the task band stays Explorer's.
+fn mirror_taskband(ours: Hwnd, (tray, pid): (isize, u32)) {
+    let key = windows_core::w!("TaskbandHWND").as_ptr();
+    // SAFETY: a static name, plain window queries and a property on her
+    // own window. The handle is borrowed, never closed.
+    unsafe {
+        let band = if tray == 0 { 0 } else { GetPropW(tray as Hwnd, key) };
+        let mut owner = 0;
+        if band != 0 {
+            GetWindowThreadProcessId(band as Hwnd, &mut owner);
+        }
+        let wanted = if owner != 0 && owner == pid { band } else { 0 };
+        if GetPropW(ours, key) == wanted {
+            return;
+        }
+        // Don't leave an old handle in place if the replacement fails.
+        if wanted == 0 || SetPropW(ours, key, wanted) == 0 {
+            RemovePropW(ours, key);
+        }
+    }
+}
+
+// On the taskbar's thread, at each check of Explorer (including when
+// its tray is gone).
+pub fn sync_taskband(tray: isize, pid: u32) {
+    let ours = OURS.load(Ordering::SeqCst);
+    if ours != 0 {
+        mirror_taskband(ours as Hwnd, (tray, pid));
+    }
+}
+
 // Whether programs reach ours first.
 pub fn first() -> bool {
     let ours = OURS.load(Ordering::SeqCst);
@@ -377,6 +413,11 @@ pub fn set_rects(rects: Vec<(u64, (i32, i32, i32, i32))>) {
 }
 
 extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    if msg == WM_CREATE {
+        mirror_taskband(hwnd, crate::shell::explorer_tray_and_pid());
+    } else if msg == WM_DESTROY {
+        mirror_taskband(hwnd, (0, 0));
+    }
     if msg == rects_msg() && msg != 0 {
         let asked = RECTS_ASKED.lock().unwrap().take();
         if let Some(rects) = asked {
@@ -716,6 +757,36 @@ pub use press::*;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn taskband_follows_explorer_even_when_only_the_band_changes() {
+        use crate::win32::test_window;
+        let (ours, tray, first, next) = (test_window(), test_window(), test_window(), test_window());
+        let source = (tray as isize, std::process::id());
+        let key = windows_core::w!("TaskbandHWND").as_ptr();
+        // SAFETY: all four windows are this thread's, never Explorer's.
+        unsafe {
+            for band in [first, next] {
+                assert_ne!(SetPropW(tray, key, band as isize), 0);
+                mirror_taskband(ours, source);
+                assert_eq!(GetPropW(ours, key), band as isize);
+            }
+            DestroyWindow(next);
+            mirror_taskband(ours, source);
+            assert_eq!(GetPropW(ours, key), 0);
+            assert_ne!(SetPropW(tray, key, first as isize), 0);
+            mirror_taskband(ours, (source.0, source.1 + 1));
+            assert_eq!(GetPropW(ours, key), 0, "a band from another process");
+            mirror_taskband(ours, source);
+            assert_eq!(GetPropW(ours, key), first as isize);
+            mirror_taskband(ours, (0, 0));
+            assert_eq!(GetPropW(ours, key), 0);
+            assert_eq!(RemovePropW(tray, key), first as isize);
+            for hwnd in [first, tray, ours] {
+                DestroyWindow(hwnd);
+            }
+        }
+    }
 
     #[test]
     fn the_structs_are_the_size_the_tray_is_handed() {

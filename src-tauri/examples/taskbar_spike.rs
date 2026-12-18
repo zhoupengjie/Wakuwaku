@@ -942,6 +942,8 @@ mod win {
                         InvalidateRect(hwnd, std::ptr::null(), 0);
                     }
                     if TRAY.load(Ordering::SeqCst) {
+                        let (tray, pid) = shell::explorer_tray_and_pid();
+                        systray::sync_taskband(tray, pid);
                         systray::sweep();
                         if systray::keep_first() {
                             log("tray: Explorer's window had come first (timer); ours put ahead again");

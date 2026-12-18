@@ -210,6 +210,9 @@ mod imp;
 #[path = "other.rs"]
 mod imp;
 
+#[cfg(windows)]
+pub use imp::sync_taskband;
+
 #[allow(unused_imports)]
 pub use imp::{aside, ask_again, describe, explorer_first, first, handed_back, holders, keep_first, notes, place, scan_held, seen, set_aside, set_rects, shown, start, stop, sweep, tell};
 

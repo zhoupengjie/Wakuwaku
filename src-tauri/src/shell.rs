@@ -135,6 +135,12 @@ mod imp {
     // once took another copy's for Explorer's and showed it, and two copies
     // handed each other the tray's messages (2026-10-10).
     pub fn explorer_tray() -> isize {
+        explorer_tray_and_pid().0
+    }
+
+    // Keep the two together: the tray and its task band must belong to
+    // the same Explorer, even while it is starting again.
+    pub fn explorer_tray_and_pid() -> (isize, u32) {
         let class = wide("Shell_TrayWnd");
         let mut at: Hwnd = std::ptr::null_mut();
         loop {
@@ -143,7 +149,7 @@ mod imp {
             let mut pid = 0;
             // SAFETY: our own out-parameter.
             if at.is_null() || unsafe { GetWindowThreadProcessId(at, &mut pid) } != 0 && is_explorer(pid) {
-                return at as isize;
+                return (at as isize, pid);
             }
         }
     }
@@ -200,13 +206,7 @@ mod imp {
 
     // The process of Explorer's taskbar, or 0 while Explorer has none.
     pub fn explorer_pid() -> u32 {
-        let tray = explorer_tray();
-        let mut pid = 0;
-        if tray != 0 {
-            // SAFETY: our own out-parameter; a gone window leaves it 0.
-            unsafe { GetWindowThreadProcessId(tray as Hwnd, &mut pid) };
-        }
-        pid
+        explorer_tray_and_pid().1
     }
 
     // Whether the desktop's shell window (Progman) is Explorer's yet.
@@ -714,6 +714,8 @@ mod imp {
     }
 }
 
+#[cfg(windows)]
+pub use imp::explorer_tray_and_pid;
 pub use imp::{desktop_up, explorer_pid, explorer_tray, guard, hang_state, hide, shown_for_hang, HangBack, keep_room, kept_room, lone_win, recover, rehide, restore, room, running_for, show_bars, shown_bar, shown_room, spawn_guard, started, taskbar_created, taskbars, visible};
 
 // The shell's windows Win pressed alone may go by, none of them hers

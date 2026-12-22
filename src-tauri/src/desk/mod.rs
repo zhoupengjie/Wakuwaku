@@ -466,7 +466,9 @@ fn create(sh: &Arc<Shared>, label: String, area: Area) {
         };
         #[cfg(windows)]
         let hwnd = crate::main_wait::hwnd(&win).unwrap_or(0);
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        let hwnd = win.ns_window().map(|p| p as isize).unwrap_or(0);
+        #[cfg(not(any(windows, target_os = "macos")))]
         let hwnd = 0;
         crate::tasks::no_transitions(hwnd);
         sh.own_window(&win);
@@ -490,7 +492,9 @@ fn create(sh: &Arc<Shared>, label: String, area: Area) {
         // shown before, tao's style for the clicks hid it again), then put low.
         #[cfg(windows)]
         let _ = sh.app.run_on_main_thread(move || imp::show_quiet(hwnd));
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        let _ = sh.app.run_on_main_thread(move || imp::show_quiet(hwnd));
+        #[cfg(not(any(windows, target_os = "macos")))]
         sh.show_window(&win);
         imp::start(&sh);
         imp::keep_all_low();
@@ -523,7 +527,11 @@ pub use pointer::*;
 #[path = "win.rs"]
 mod imp;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "mac.rs"]
+mod imp;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 #[path = "other.rs"]
 mod imp;
 

@@ -144,6 +144,9 @@ fn pretty(v: Option<&Value>) -> String {
     v.map_or("(none)".into(), |v| serde_json::to_string_pretty(v).unwrap())
 }
 
+// The recorded sessions keep Windows paths (C:\…, Z:\…), absolute there and
+// but names on a Mac, so what they replay to differs off Windows.
+#[cfg_attr(not(windows), ignore = "the recordings keep Windows paths")]
 #[test]
 fn agents_sessions_replayed() {
     let _asks = crate::agents::events::others::reasonix_asks_held();

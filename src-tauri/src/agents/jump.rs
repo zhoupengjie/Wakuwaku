@@ -1146,7 +1146,7 @@ mod imp {
     // The desktop app's own id for a Claude Code session it runs (local_…),
     // remembered once found.
     pub fn desktop_session(cli_session: &str) -> Option<String> {
-        static KNOWN: Lock<Option<HashMap<String, String>>> = Lock::new("jump::KNOWN", None);
+        static KNOWN: Lock<Option<HashMap<String, String>>> = Lock::new("jump::KNOWN_MACOS", None);
         if cli_session.is_empty() {
             return None;
         }
@@ -1314,6 +1314,21 @@ mod tests {
         let chain = chain_of(std::process::id());
         assert_eq!(chain.first().map(|c| c.0), Some(std::process::id()));
         assert!(chain.windows(2).all(|w| w[0].1 >= w[1].1), "a parent never starts after its child");
+    }
+
+    // A Mac's chain from libproc: this process first, parents started no
+    // later, the time in ms since 1970, and the names above it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn this_process_has_a_chain_on_a_mac() {
+        let chain = chain_of(std::process::id());
+        assert_eq!(chain.first().map(|c| c.0), Some(std::process::id()));
+        assert!(chain.windows(2).all(|w| w[0].1 >= w[1].1), "a parent never starts after its child");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        let at = started_ms(std::process::id()).unwrap();
+        assert!(at <= now && now - at < 3_600_000, "{at} {now}");
+        assert!(still_running(std::process::id(), at));
+        assert!(!parent_names(3).is_empty(), "cargo and a shell are above the tests");
     }
 
     #[cfg(windows)]

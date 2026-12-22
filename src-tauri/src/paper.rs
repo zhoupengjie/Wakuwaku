@@ -613,7 +613,477 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+// A Mac's desktop picture: NSWorkspace's setDesktopImageURL:forScreen:options:
+// on every screen, laid as Windows lays it (fill, fit, stretch, centre);
+// the folder's pictures turned by a thread of hers every `every` ms while
+// she runs, shuffled or in name order, as Windows' own slideshow would.
+// What she keeps of it lives in paper.json in her data folder; the picture
+// as it is is read from the desktop when nothing is kept yet.
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::ffi::c_void;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, Once};
+    use std::time::{Duration, Instant};
+
+    use serde_json::{json, Value};
+
+    use super::{EVERY, POSITIONS};
+    use crate::lock::Lock;
+
+    const PICTURES: [&str; 14] = ["jpg", "jpeg", "jfif", "png", "bmp", "dib", "gif", "tif", "tiff", "heic", "webp", "avif", "jxr", "wdp"];
+
+    #[derive(Clone, Default)]
+    struct State {
+        slideshow: bool,
+        file: String,
+        folder: String,
+        position: String,
+        every: u32,
+        shuffle: bool,
+    }
+
+    static STATE: Lock<Option<State>> = Lock::new("paper::STATE", None);
+    static BEFORE: Lock<Vec<State>> = Lock::new("paper::BEFORE_MACOS", Vec::new());
+    static NOTES: Lock<Vec<String>> = Lock::new("paper::NOTES_MACOS", Vec::new());
+    static TURNING: AtomicBool = AtomicBool::new(false);
+    static LAST_TURN: Lock<Option<Instant>> = Lock::new("paper::LAST_TURN", None);
+
+    fn note(line: String) {
+        let mut notes = NOTES.lock().unwrap();
+        notes.push(line);
+        if notes.len() > 20 {
+            notes.remove(0);
+        }
+    }
+
+    pub fn notes() -> Vec<String> {
+        NOTES.lock().unwrap().drain(..).collect()
+    }
+
+    fn state_path() -> PathBuf {
+        crate::data::folder().join("paper.json")
+    }
+
+    // On the main thread: AppKit's own calls (NSWorkspace, NSOpenPanel) run
+    // there; from the main thread they run as they are. The closure may
+    // carry CF objects: dispatch_sync waits for the block, so they are
+    // touched on one thread at a time.
+    fn on_main<R: 'static>(f: impl FnOnce() -> R + 'static) -> Option<R> {
+        use block2::RcBlock;
+
+        #[link(name = "System")]
+        extern "C" {
+            // dispatch_get_main_queue() is a macro for the main queue's
+            // struct itself (_dispatch_main_q in libSystem).
+            static _dispatch_main_q: u8;
+            fn dispatch_sync(queue: *mut c_void, block: *mut c_void);
+        }
+
+        // SAFETY: pthread_main_np answers whether this is the main thread.
+        if unsafe { libc::pthread_main_np() } != 0 {
+            return Some(f());
+        }
+        let slot: Arc<Mutex<Option<R>>> = Arc::new(Mutex::new(None));
+        let slot2 = slot.clone();
+        let call = Arc::new(Mutex::new(Some(f)));
+        let call2 = call.clone();
+        let block = RcBlock::new(move || {
+            if let Some(f) = call2.lock().unwrap().take() {
+                *slot2.lock().unwrap() = Some(f());
+            }
+        });
+        // SAFETY: our own block, run on the main queue before dispatch_sync returns.
+        unsafe {
+            let main = &_dispatch_main_q as *const u8 as *mut c_void;
+            dispatch_sync(main, &*block as *const _ as *mut c_void);
+        }
+        let got = slot.lock().unwrap().take();
+        got
+    }
+
+    fn current_picture() -> Option<String> {
+        use core_foundation::base::TCFType;
+        use core_foundation::url::{CFURL, CFURLRef};
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+
+        #[link(name = "AppKit", kind = "framework")]
+        extern "C" {}
+
+        on_main(|| {
+            // SAFETY: AppKit's own workspace and main screen, on the main thread.
+            unsafe {
+                let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+                if ws.is_null() {
+                    return None;
+                }
+                let screen: *mut AnyObject = msg_send![class!(NSScreen), mainScreen];
+                if screen.is_null() {
+                    return None;
+                }
+                let url: *mut AnyObject = msg_send![ws, desktopImageURLForScreen: screen];
+                if url.is_null() {
+                    return None;
+                }
+                let cf = CFURL::wrap_under_get_rule(url as CFURLRef);
+                cf.to_path().map(|p| p.to_string_lossy().into_owned())
+            }
+        })
+        .flatten()
+    }
+
+    fn set_desktop(file: &str, position: &str) -> bool {
+        use core_foundation::base::TCFType;
+        use core_foundation::dictionary::CFDictionary;
+        use core_foundation::number::CFNumber;
+        use core_foundation::string::CFString;
+        use core_foundation::url::CFURL;
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+
+        #[link(name = "AppKit", kind = "framework")]
+        extern "C" {}
+
+        let Some(url) = CFURL::from_path(file, false) else { return false };
+        // Windows' laying, as NSImageScaling and clipping: fit proportionally
+        // down, stretch the axes, centre at its own size; fill (and span and
+        // tile) proportionally up or down with clipping.
+        let (scale, clip): (i64, bool) = match position {
+            "fit" => (0, false),
+            "stretch" => (1, false),
+            "center" => (2, false),
+            _ => (3, true),
+        };
+        let options = CFDictionary::from_CFType_pairs(&[
+            (CFString::new("NSWorkspaceDesktopImageScaling"), CFNumber::from(scale)),
+            (CFString::new("NSWorkspaceDesktopImageAllowClipping"), CFNumber::from(if clip { 1i64 } else { 0 })),
+        ]);
+        let file = file.to_string();
+        on_main(move || {
+            // SAFETY: AppKit's own workspace and screens, on the main thread;
+            // the options dictionary is CF's, bridged to NSDictionary.
+            unsafe {
+                let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+                if ws.is_null() {
+                    return false;
+                }
+                let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+                if screens.is_null() {
+                    return false;
+                }
+                let count: usize = msg_send![screens, count];
+                let opts = options.as_concrete_TypeRef() as *const AnyObject;
+                let mut all = count > 0;
+                for i in 0..count {
+                    let screen: *mut AnyObject = msg_send![screens, objectAtIndex: i];
+                    if screen.is_null() {
+                        continue;
+                    }
+                    let err: *mut AnyObject = std::ptr::null_mut();
+                    let ok: bool = msg_send![ws, setDesktopImageURL: url.as_concrete_TypeRef() as *mut AnyObject forScreen: screen options: opts error: err];
+                    all &= ok;
+                }
+                if !all {
+                    note(format!("could not set the desktop picture to {file}"));
+                }
+                all
+            }
+        })
+        .unwrap_or(false)
+    }
+
+    fn load() -> State {
+        let mut st = std::fs::read_to_string(state_path())
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .map(|v| State {
+                slideshow: v["slideshow"].as_bool().unwrap_or(false),
+                file: v["file"].as_str().unwrap_or("").to_string(),
+                folder: v["folder"].as_str().unwrap_or("").to_string(),
+                position: v["position"].as_str().unwrap_or("fill").to_string(),
+                every: v["every"].as_u64().unwrap_or(1_800_000) as u32,
+                shuffle: v["shuffle"].as_bool().unwrap_or(false),
+            })
+            .unwrap_or_default();
+        if !POSITIONS.contains(&st.position.as_str()) {
+            st.position = "fill".to_string();
+        }
+        if st.every == 0 {
+            st.every = 1_800_000;
+        }
+        if st.file.is_empty() {
+            if let Some(file) = current_picture() {
+                st.file = file;
+            }
+        }
+        st
+    }
+
+    fn with_state<R>(f: impl FnOnce(&mut State) -> R) -> R {
+        let mut slot = STATE.lock().unwrap();
+        if slot.is_none() {
+            *slot = Some(load());
+        }
+        f(slot.as_mut().unwrap())
+    }
+
+    fn save() {
+        let st = STATE.lock().unwrap().clone().unwrap_or_default();
+        let v = json!({ "slideshow": st.slideshow, "file": st.file, "folder": st.folder, "position": st.position, "every": st.every, "shuffle": st.shuffle });
+        let _ = std::fs::write(state_path(), v.to_string());
+    }
+
+    fn pictures(folder: &str) -> Vec<String> {
+        let mut all: Vec<String> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|x| x.to_str()).is_some_and(|x| PICTURES.contains(&x.to_ascii_lowercase().as_str())))
+            .filter_map(|p| p.to_str().map(str::to_string))
+            .collect();
+        all.sort_by_key(|p| p.to_lowercase());
+        all
+    }
+
+    fn pick_random(files: &[String]) -> String {
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as usize).unwrap_or(0);
+        files[nanos % files.len()].clone()
+    }
+
+    // The pictures turned while she runs: every `every` ms, shuffled or in
+    // name order, whichever of the folder is not showing now.
+    fn start_turning() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            TURNING.store(true, Ordering::SeqCst);
+            crate::spawn_named("wallpaper", move || loop {
+                std::thread::sleep(Duration::from_secs(5));
+                let (slideshow, every) = with_state(|s| (s.slideshow, u64::from(s.every)));
+                if !slideshow {
+                    *LAST_TURN.lock().unwrap() = None;
+                    continue;
+                }
+                let due = {
+                    let mut last = LAST_TURN.lock().unwrap();
+                    match *last {
+                        Some(at) => at.elapsed().as_millis() as u64 >= every,
+                        None => {
+                            *last = Some(Instant::now());
+                            false
+                        }
+                    }
+                };
+                if due {
+                    if step(true) {
+                        *LAST_TURN.lock().unwrap() = Some(Instant::now());
+                    }
+                }
+            });
+        });
+    }
+
+    pub fn now() -> Value {
+        with_state(|s| {
+            json!({
+                "slideshow": s.slideshow,
+                "file": s.file,
+                "folder": s.folder,
+                "position": s.position,
+                "every": s.every,
+                "shuffle": s.shuffle,
+                "canUndo": !BEFORE.lock().unwrap().is_empty(),
+            })
+        })
+    }
+
+    // One picture, on every display; a slideshow ends.
+    pub fn set_picture(path: &str) -> bool {
+        let position = with_state(|s| s.position.clone());
+        let ok = set_desktop(path, &position);
+        if ok {
+            with_state(|s| {
+                s.slideshow = false;
+                s.file = path.to_string();
+            });
+            save();
+        }
+        ok
+    }
+
+    // A folder's pictures in turn, from now: the first (or a shuffled one)
+    // at once, then every `every` ms while she runs.
+    pub fn set_folder(path: &str) -> bool {
+        let files = pictures(path);
+        if files.is_empty() {
+            note(format!("no pictures in {path}"));
+            return false;
+        }
+        let (position, shuffle) = with_state(|s| (s.position.clone(), s.shuffle));
+        let file = if shuffle { pick_random(&files) } else { files[0].clone() };
+        let ok = set_desktop(&file, &position);
+        if ok {
+            with_state(|s| {
+                s.slideshow = true;
+                s.folder = path.to_string();
+                s.file = file.clone();
+            });
+            save();
+            *LAST_TURN.lock().unwrap() = Some(Instant::now());
+            start_turning();
+        }
+        ok
+    }
+
+    pub fn set_position(name: &str) -> bool {
+        if !POSITIONS.contains(&name) {
+            return false;
+        }
+        with_state(|s| s.position = name.to_string());
+        let (file, position) = with_state(|s| (s.file.clone(), s.position.clone()));
+        let ok = file.is_empty() || set_desktop(&file, &position);
+        if ok {
+            save();
+        }
+        ok
+    }
+
+    pub fn set_turns(every: Option<u32>, shuffle: Option<bool>) -> bool {
+        with_state(|s| {
+            if let Some(e) = every.filter(|e| EVERY.contains(e)) {
+                s.every = e;
+            }
+            if let Some(sh) = shuffle {
+                s.shuffle = sh;
+            }
+        });
+        save();
+        true
+    }
+
+    pub fn remember() {
+        let s = with_state(|s| s.clone());
+        let mut before = BEFORE.lock().unwrap();
+        before.push(s);
+        if before.len() > 20 {
+            before.remove(0);
+        }
+    }
+
+    pub fn undo() -> bool {
+        let Some(prev) = BEFORE.lock().unwrap().pop() else { return false };
+        note(format!("undo: back to {}", prev.file));
+        let ok = prev.file.is_empty() || set_desktop(&prev.file, &prev.position);
+        if ok {
+            with_state(|s| *s = prev);
+            save();
+        }
+        ok
+    }
+
+    fn step(forward: bool) -> bool {
+        let (slideshow, folder, shuffle, current, position) = with_state(|s| (s.slideshow, s.folder.clone(), s.shuffle, s.file.clone(), s.position.clone()));
+        if !slideshow || folder.is_empty() {
+            return false;
+        }
+        let files = pictures(&folder);
+        if files.len() < 2 {
+            return false;
+        }
+        let file = if shuffle {
+            let mut pick = pick_random(&files);
+            if pick.eq_ignore_ascii_case(&current) {
+                pick = if forward { files[0].clone() } else { files[files.len() - 1].clone() };
+            }
+            pick
+        } else {
+            let at = files.iter().position(|f| f.eq_ignore_ascii_case(&current)).unwrap_or(0);
+            let next = if forward { (at + 1) % files.len() } else { (at + files.len() - 1) % files.len() };
+            files[next].clone()
+        };
+        let ok = set_desktop(&file, &position);
+        if ok {
+            with_state(|s| s.file = file.clone());
+            save();
+            note(format!("showing {file}"));
+        }
+        ok
+    }
+
+    pub fn next() -> bool {
+        step(true)
+    }
+
+    pub fn previous() -> bool {
+        step(false)
+    }
+
+    // A picture or a folder picked in the Mac's own open panel (NSOpenPanel),
+    // on the main thread.
+    pub fn pick(folder: bool, title: &str, _pictures: &str, _owner: isize) -> Option<String> {
+        pick_panel(folder, title, None)
+    }
+
+    pub fn pick_file(title: &str, _name: &str, spec: &str, _owner: isize) -> Option<String> {
+        let types: Vec<String> = spec.split([';', ',']).filter_map(|s| s.trim().strip_prefix("*.").map(str::to_string)).collect();
+        pick_panel(false, title, (!types.is_empty()).then_some(types))
+    }
+
+    fn pick_panel(folder: bool, title: &str, types: Option<Vec<String>>) -> Option<String> {
+        use core_foundation::array::CFArray;
+        use core_foundation::base::TCFType;
+        use core_foundation::string::{CFString, CFStringRef};
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+
+        #[link(name = "AppKit", kind = "framework")]
+        extern "C" {}
+
+        let title = title.to_string();
+        on_main(move || {
+            // SAFETY: AppKit on the main thread; the panel and its strings
+            // live for the calls; runModal answers NSModalResponseOK (1).
+            unsafe {
+                let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                if !app.is_null() {
+                    let _: () = msg_send![app, activateIgnoringOtherApps: true];
+                }
+                let panel: *mut AnyObject = msg_send![class!(NSOpenPanel), openPanel];
+                if panel.is_null() {
+                    return None;
+                }
+                let text = CFString::new(&title);
+                let _: () = msg_send![panel, setTitle: text.as_concrete_TypeRef() as *mut AnyObject];
+                let _: () = msg_send![panel, setCanChooseFiles: !folder];
+                let _: () = msg_send![panel, setCanChooseDirectories: folder];
+                let _: () = msg_send![panel, setAllowsMultipleSelection: false];
+                if let Some(types) = types {
+                    let list: Vec<CFString> = types.iter().map(|t| CFString::new(t)).collect();
+                    let arr = CFArray::from_CFTypes(&list);
+                    let _: () = msg_send![panel, setAllowedFileTypes: arr.as_concrete_TypeRef() as *mut AnyObject];
+                }
+                let response: isize = msg_send![panel, runModal];
+                if response != 1 {
+                    return None;
+                }
+                let url: *mut AnyObject = msg_send![panel, URL];
+                if url.is_null() {
+                    return None;
+                }
+                let path: *mut AnyObject = msg_send![url, path];
+                if path.is_null() {
+                    return None;
+                }
+                Some(CFString::wrap_under_get_rule(path as CFStringRef).to_string())
+            }
+        })
+        .flatten()
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use serde_json::Value;
 

@@ -986,31 +986,51 @@ mod imp {
 
     // A Mac app is one window process (its helpers sit in the chain below):
     // the handle is the app's pid. The first process in the chain that is
-    // still the one it was and is a running app (NSRunningApplication) is
-    // where the session lives.
+    // still the one it was and is a regular app (NSRunningApplication,
+    // activation policy regular: an Electron helper's policy is not) is
+    // where the session lives; with none, the first app at all.
     pub fn window_of(chain: &Chain, hints: &[&str], needs_own: bool) -> Option<isize> {
         let &(first, at) = chain.first()?;
         if needs_own && started(first) != Some(at) {
             return None;
         }
+        let mut fallback: Option<u32> = None;
         for &(pid, at) in chain {
             if started(pid) != Some(at) {
                 continue;
             }
-            if is_app(pid) {
-                *WANT.lock().unwrap() = Some((pid as isize, hints.iter().map(|h| h.to_string()).collect()));
-                return Some(pid as isize);
+            match app_policy(pid) {
+                // NSApplicationActivationPolicyRegular (0).
+                Some(0) => {
+                    *WANT.lock().unwrap() = Some((pid as isize, hints.iter().map(|h| h.to_string()).collect()));
+                    return Some(pid as isize);
+                }
+                Some(_) => {
+                    if fallback.is_none() {
+                        fallback = Some(pid);
+                    }
+                }
+                None => {}
             }
         }
-        None
+        fallback.map(|pid| {
+            *WANT.lock().unwrap() = Some((pid as isize, hints.iter().map(|h| h.to_string()).collect()));
+            pid as isize
+        })
     }
 
-    fn is_app(pid: u32) -> bool {
-        // SAFETY: NSRunningApplication's own query; nil for a process that
-        // is no app.
+    // The app's activation policy (0 regular, 1 accessory, 2 prohibited);
+    // None for a process that is no app (NSRunningApplication is nil).
+    fn app_policy(pid: u32) -> Option<isize> {
+        // SAFETY: NSRunningApplication's own query; the policy getter
+        // answers an NSInteger.
         unsafe {
             let app: *mut objc2::runtime::AnyObject = objc2::msg_send![objc2::class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid as i32];
-            !app.is_null()
+            if app.is_null() {
+                return None;
+            }
+            let policy: isize = objc2::msg_send![app, activationPolicy];
+            Some(policy)
         }
     }
 

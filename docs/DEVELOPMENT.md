@@ -211,6 +211,16 @@ pwsh scripts/build-release.ps1 [-Out <文件夹>]   # 发布用的 exe：wakuwak
 
 `cargo build`、`cargo run`、`cargo test` 先由 `build.rs` 跑 `node scripts/build-pages.mjs`，所以要装 Node 22.13 或更新的（`NODE` 环境变量可以指定另一个 node）。
 
+Mac 上（Apple Silicon，Xcode 命令行工具，Rust 稳定版）：
+
+```bash
+scripts/build-mac.sh debug      # src-tauri/target/debug/bundle/macos/Wakuwaku.app
+scripts/build-mac.sh release    # 同上，release 版（lto，较慢）
+open src-tauri/target/release/bundle/macos/Wakuwaku.app
+```
+
+脚本把二进制、`icons/icon.icns` 和 `Info.plist` 装进 `Wakuwaku.app`，再 ad-hoc 签名（`codesign -s -`）：通知、辅助功能、屏幕录制这些权限按这个身份记，换构建或挪动位置后 macOS 可能再问一次。数据在 `~/Library/Application Support/Wakuwaku`（从源码树运行时仍用项目的 `data/`）。
+
 **CI**（`.github/workflows/test.yml`，2026-11-11 起）：推到 `main`、`dev`，打 `v*` 标签，以及每个 pull request，GitHub Actions 在 `windows-latest` 上跑上面两样测试：`cargo test --locked`（Cargo.lock 和 Cargo.toml 对不上就失败；`rustup update stable` 先换成最新的稳定版；依赖和 `target` 用 Swatinem/rust-cache 按 Cargo.lock 缓存），和 Node 24 的 `npm ci`、`npm run typecheck`、`node --test "test/*.test.ts"`；Rust 那一项也装 Node 24（build.rs 要）。同一个分支或 PR 又推了新的，之前那次还没跑完就取消。检出时换行是 runner 上 Git 的默认（`core.autocrlf=true`，和开发机一样），所以 `.gitattributes` 里要求 LF 的文件照样是 LF。通过 SSH 跑 `cargo test` 时有两个测试必然失败，它们要交互式登录：`logon::tests::this_sessions_logon_reads`（这次登录的时间）和 `mail::tests::a_password_is_kept_and_forgotten`（凭据管理器）；不是回归。整套测试一起跑时，别的测试正在加载模块，`crash::tests::a_held_threads_stack_is_read` 曾经约六次挂一次（`SymInitializeW` 列模块时列表变了，`STATUS_INFO_LENGTH_MISMATCH`），现在 `crash/win.rs` 的 `stack_of` 会重试；之后再有偶尔才挂的测试，先找出它为什么挂，别靠 CI 重跑。
 
 **发布用的 exe 要用 `scripts/build-release.ps1` 编译**，不要直接用 `cargo build --release`。
@@ -873,6 +883,7 @@ mail/proxy.rs      代理：跟随系统 / 手动（HTTP CONNECT、SOCKS5，自�
 - **多屏不同缩放**：Tauri 给的鼠标位置按主屏的缩放，每个窗口的位置按它自己那块屏的，`screen::cursor` 按窗口所在屏换算；拖她时用逻辑坐标摆窗口（`pet.rs` 的 `place`）。
 - **互不影响**：Mac 的东西只在 Mac 上跑，Windows 的只在 Windows 上跑。Rust 用 `cfg(target_os = "macos")` / `cfg(windows)`，Windows 专有的模块（`inputs.rs`、`backplate.rs`、`tasks.rs`、`taskbar/` 等）在别处有空实现；页面上 Mac 的行为只在收到 `island:top`、`island:peek`（只有 Mac 会发）或 `window.pet.mac` 为真时才有（`bridge.ts`：`navigator.platform` 以 Mac 开头，Apple Silicon 上也是 `MacIntel`）。例如设置刚打开 0.5 秒内的失焦不算点外面、记录设置有没有被用过的监听，都只在 Mac 上；指针线程在 Windows 上每轮只读一次鼠标位置，和以前一样。只在 Windows 上成立的单元测试标 `cfg(windows)`。
 - **Mac 上还没有的**：任务栏这个家、点会话跳到窗口、系统通知、邮件（密码在 Windows 凭据管理器，还没接钥匙串）、监控插件、开机自启、打包和自动更新、跟随系统强调色和壁纸、WebView 崩溃监视和省电。她替你跑的插件不再用 PowerShell（`plugins.rs`），Mac 上也该能跑，但还没实测。
+- **macos 分支补齐的（2026-12-22）**：系统通知（UserNotifications，`notify.rs`，需要 .app）；点会话跳到窗口（`agents/jump.rs`：libproc 进程链，NSRunningApplication 激活应用，辅助功能允许时 AX 抬起标题匹配的窗口，lsof 查连接）；邮件密码与 `write_named` 走 Keychain（`security-framework`）；开机自启写 `~/Library/LaunchAgents/com.zhoupengjie.wakuwaku.plist`（`--wakuwaku-at-login run`）；系统深浅色与强调色（NSColor.controlAccentColor + AppleInterfaceStyle，`theme.rs`/`wallpaper.rs`）；系统监控的 CPU/内存/网络/电池/开机时长（Mach host_statistics、sysctl、IOKit 电源，`widgets.rs` 的 `sys`）；全局快捷键（Carbon RegisterEventHotKey，`shortcuts.rs`）；正在播放（MediaRemote 私有框架 dlopen，`plugins/media.rs`）；桌面壁纸（NSWorkspace，`paper.rs`：设置、位置、轮播、撤销、NSOpenPanel 选图）；桌面小工具窗口放到桌面图标上一层、各 Space 都在、点穿（`desk/mac.rs`）；数据目录默认 `~/Library/Application Support/Wakuwaku`。打包用 `scripts/build-mac.sh [debug|release]`（生成 `Wakuwaku.app`，ad-hoc 签名）。
 
 ## 开机自动启动（logon.rs）
 

@@ -551,6 +551,15 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool, hooks: &SyncSender
             Some(Err(why)) => reply(req, 400, json!({ "error": format!("not an AgentEvent: {why}") })),
             None => reply(req, 400, json!({ "error": "bad json" })),
         },
+        // A system notification as an ending would show it (debug only).
+        ("POST", "/debug/notify") if is_debug => {
+            let Some(body) = read_json(&mut req) else { return reply(req, 400, json!({ "error": "bad json" })) };
+            let text = body["body"].as_str().unwrap_or("Wakuwaku").to_string();
+            match crate::notify::show(&text) {
+                Ok(()) => reply(req, 200, json!({ "ok": true })),
+                Err(err) => reply(req, 500, json!({ "ok": false, "error": err })),
+            }
+        }
         // The sensor helper's CPU temperature and power (sensors.rs, #18 part
         // B): taken only when they carry the token the elevated setup left in
         // her data folder, so another local program cannot feed her numbers.

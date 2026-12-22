@@ -417,7 +417,184 @@ mod smtc {
     }
 }
 
-#[cfg(not(windows))]
+// A Mac's now playing: MediaRemote's private framework (the one the system's
+// own Now Playing panel uses), opened through dlopen on first use. Its
+// dictionary has the title, artist, album, duration and elapsed time in
+// seconds, and the playback rate (1 playing, 0 paused); the app's name is
+// asked of it apart. Its commands are play, pause, toggle, next, previous.
+#[cfg(target_os = "macos")]
+mod smtc {
+    use std::ffi::c_void;
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    use block2::RcBlock;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::{CFString, CFStringRef};
+    use objc2::runtime::AnyObject;
+
+    use super::{Player, Playing, State};
+
+    #[link(name = "System")]
+    extern "C" {
+        fn dispatch_get_global_queue(identifier: isize, flags: usize) -> *mut c_void;
+        fn dispatch_semaphore_create(value: isize) -> *mut c_void;
+        fn dispatch_semaphore_wait(dsema: *mut c_void, timeout: u64) -> isize;
+        fn dispatch_semaphore_signal(dsema: *mut c_void) -> isize;
+        fn dispatch_time(now: u64, delta: i64) -> u64;
+        fn dispatch_release(obj: *mut c_void);
+    }
+
+    type GetInfo = extern "C" fn(*mut c_void, *mut c_void);
+    type GetName = extern "C" fn(*mut c_void, *mut c_void);
+    type SendCommand = extern "C" fn(i32, *const c_void);
+
+    struct Api {
+        info: GetInfo,
+        name: Option<GetName>,
+        send: SendCommand,
+    }
+
+    fn api() -> Result<&'static Api, String> {
+        static API: OnceLock<Option<Api>> = OnceLock::new();
+        API.get_or_init(|| unsafe {
+            let path = c"/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote";
+            let handle = libc::dlopen(path.as_ptr(), libc::RTLD_NOW);
+            if handle.is_null() {
+                return None;
+            }
+            let sym = |name: &[u8]| libc::dlsym(handle, name.as_ptr() as *const libc::c_char);
+            let info = sym(b"MRMediaRemoteGetNowPlayingInfo\0");
+            let send = sym(b"MRMediaRemoteSendCommand\0");
+            let name = sym(b"MRMediaRemoteGetNowPlayingApplicationDisplayName\0");
+            if info.is_null() || send.is_null() {
+                return None;
+            }
+            Some(Api {
+                // SAFETY: the symbols are the functions their names say.
+                info: std::mem::transmute::<*mut c_void, GetInfo>(info),
+                name: (!name.is_null()).then(|| std::mem::transmute::<*mut c_void, GetName>(name)),
+                send: std::mem::transmute::<*mut c_void, SendCommand>(send),
+            })
+        })
+        .as_ref()
+        .ok_or_else(|| "what is playing is not to be read on this Mac (MediaRemote is not here)".to_string())
+    }
+
+    fn queue() -> *mut c_void {
+        // SAFETY: a constant query of the global concurrent queue.
+        unsafe { dispatch_get_global_queue(0, 0) }
+    }
+
+    // Waits up to so long for a callback that signals this semaphore; the
+    // object is released either way.
+    fn wait(sem: *mut c_void, ms: i64) {
+        // SAFETY: a semaphore of ours, signalled once by the callback.
+        unsafe {
+            dispatch_semaphore_wait(sem, dispatch_time(0, ms * 1_000_000));
+            dispatch_release(sem);
+        }
+    }
+
+    fn read_info(api: &Api) -> Option<Playing> {
+        let slot: Arc<Mutex<Option<Option<Playing>>>> = Arc::new(Mutex::new(None));
+        // SAFETY: a semaphore of our own.
+        let sem = unsafe { dispatch_semaphore_create(0) };
+        let slot2 = slot.clone();
+        let handler = RcBlock::new(move |dict: *mut AnyObject| {
+            let playing = if dict.is_null() {
+                None
+            } else {
+                // SAFETY: MediaRemote's dictionary, alive for the callback;
+                // read into our own strings and numbers while it is.
+                let d: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(dict as core_foundation::dictionary::CFDictionaryRef) };
+                let text = |key: &str| d.find(&CFString::new(key)).and_then(|v| v.downcast::<CFString>()).map(|s| s.to_string()).unwrap_or_default();
+                let number = |key: &str| d.find(&CFString::new(key)).and_then(|v| v.downcast::<CFNumber>()).and_then(|n| n.to_f64());
+                let title = text("kMRMediaRemoteNowPlayingInfoTitle");
+                let artist = text("kMRMediaRemoteNowPlayingInfoArtist");
+                let album = text("kMRMediaRemoteNowPlayingInfoAlbum");
+                let rate = number("kMRMediaRemoteNowPlayingInfoPlaybackRate").unwrap_or(0.0);
+                let state = if rate > 0.0 { State::Playing } else { State::Paused };
+                let duration_ms = number("kMRMediaRemoteNowPlayingInfoDuration").filter(|&v| v > 0.0).map(|v| (v * 1000.0) as u64);
+                let position_ms = number("kMRMediaRemoteNowPlayingInfoElapsedTime").filter(|&v| v >= 0.0).map(|v| (v * 1000.0) as u64);
+                Some(Playing { app: String::new(), title, artist, album, state, position_ms, duration_ms, can_prev: true, can_next: true, can_toggle: true })
+            };
+            *slot2.lock().unwrap() = Some(playing);
+            // SAFETY: our own semaphore.
+            unsafe { dispatch_semaphore_signal(sem) };
+        });
+        // SAFETY: the block lives until the wait is over; MediaRemote keeps
+        // it till the callback runs.
+        let ptr = &*handler as *const _ as *mut c_void;
+        (api.info)(queue(), ptr);
+        wait(sem, 800);
+        let got = slot.lock().unwrap().take();
+        got.flatten()
+    }
+
+    fn app_name(api: &Api) -> String {
+        let Some(f) = api.name else { return String::new() };
+        let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        // SAFETY: a semaphore of our own.
+        let sem = unsafe { dispatch_semaphore_create(0) };
+        let slot2 = slot.clone();
+        let handler = RcBlock::new(move |name: *mut AnyObject| {
+            let text = if name.is_null() {
+                String::new()
+            } else {
+                // SAFETY: MediaRemote's string; read while it is alive.
+                unsafe { CFString::wrap_under_get_rule(name as CFStringRef).to_string() }
+            };
+            *slot2.lock().unwrap() = Some(text);
+            // SAFETY: our own semaphore.
+            unsafe { dispatch_semaphore_signal(sem) };
+        });
+        // SAFETY: as in read_info.
+        let ptr = &*handler as *const _ as *mut c_void;
+        (f)(queue(), ptr);
+        wait(sem, 800);
+        let got = slot.lock().unwrap().take();
+        got.unwrap_or_default()
+    }
+
+    struct Mac;
+
+    impl Player for Mac {
+        fn read(&mut self) -> Result<Option<Playing>, String> {
+            let api = api()?;
+            let Some(mut p) = read_info(api) else { return Ok(None) };
+            p.app = app_name(api);
+            if p.app.is_empty() {
+                p.app = "Now Playing".into();
+            }
+            // While paused the app's own name still says what it is.
+            Ok(Some(p))
+        }
+
+        fn press(&mut self, action: &str) -> Result<(), String> {
+            let api = api()?;
+            let command = match action {
+                "play" => 0,
+                "pause" => 1,
+                "toggle" => 2,
+                "next" => 4,
+                "prev" => 5,
+                _ => return Ok(()),
+            };
+            // SAFETY: a plain command, no options.
+            (api.send)(command, std::ptr::null());
+            Ok(())
+        }
+    }
+
+    pub fn open() -> Result<Box<dyn Player>, String> {
+        api()?;
+        Ok(Box::new(Mac))
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod smtc {
     use super::Player;
 

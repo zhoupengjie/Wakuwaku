@@ -97,7 +97,16 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com"
 # The island over the menu bar, round the notch (notch.rs): the window's level
 # and the screen's notch; both already in the tree, under Tauri.
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSGeometry"] }
+objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSString"] }
+# Notification permission and delivery (notify.rs) hand UIKit-style completion
+# blocks to UserNotifications; already in the tree, under Tauri.
+block2 = "0.6"
+# Mail passwords in the Keychain (mail.rs secret); already in the tree, under
+# native-tls.
+security-framework = "3"
+# IOKit's power sources' dictionaries (widgets.rs sys::power); already in the
+# tree, under Tauri.
+core-foundation = "0.10"
 
 [target."cfg(unix)".dependencies]
 # The local time off Windows (widgets.rs local_now: localtime_r); already in

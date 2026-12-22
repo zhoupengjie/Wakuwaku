@@ -272,7 +272,59 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+// A Mac's own accent colour (System Settings → Appearance,
+// NSColor.controlAccentColor) and its light or dark appearance, set through
+// System Events as System Settings → Appearance sets it. The accent cannot
+// be set from an app; the settings page keeps the picker off there, as on
+// Windows it is held back.
+#[cfg(target_os = "macos")]
+mod imp {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+
+    #[link(name = "AppKit", kind = "framework")]
+    extern "C" {}
+
+    pub fn current_accent() -> Option<String> {
+        // SAFETY: AppKit's own colour and colour space; the components read
+        // into locals of the right type.
+        unsafe {
+            let color: *mut AnyObject = msg_send![class!(NSColor), controlAccentColor];
+            if color.is_null() {
+                return None;
+            }
+            let space: *mut AnyObject = msg_send![class!(NSColorSpace), sRGBColorSpace];
+            if space.is_null() {
+                return None;
+            }
+            let rgb: *mut AnyObject = msg_send![color, colorUsingColorSpace: space];
+            if rgb.is_null() {
+                return None;
+            }
+            let (mut r, mut g, mut b, mut a) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+            let _: () = msg_send![rgb, getRed: &mut r, green: &mut g, blue: &mut b, alpha: &mut a];
+            let v = |x: f64| (x * 255.0).round().clamp(0.0, 255.0) as u8;
+            Some(format!("#{:02x}{:02x}{:02x}", v(r), v(g), v(b)))
+        }
+    }
+
+    // macOS' light or dark appearance, as System Settings → Appearance sets
+    // it. System Events is asked (the person allows it once); without that,
+    // false.
+    pub fn set_mode(light: bool) -> bool {
+        let script = format!(
+            "tell application \"System Events\" to tell appearance preferences to set dark mode to {}",
+            if light { "false" } else { "true" }
+        );
+        std::process::Command::new("osascript").args(["-e", &script]).output().is_ok_and(|out| out.status.success())
+    }
+
+    pub fn set_accent(_rgb: [u8; 3], _later: impl Fn(String) + Send + 'static) -> String {
+        String::new()
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     pub fn set_mode(_light: bool) -> bool {
         false

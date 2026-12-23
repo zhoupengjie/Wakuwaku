@@ -1065,9 +1065,10 @@ mod sys {
         (ok == 0 && len == std::mem::size_of::<u64>()).then_some(value)
     }
 
-    // The memory's load (%), its total and what is available (bytes): free,
-    // inactive and speculative pages count as available, as Activity
-    // Monitor has it.
+    // The memory's load (%), its total and what is available (bytes): free
+    // and inactive pages count as available, as Activity Monitor has it
+    // (free_count already includes the speculative pages: XNU counts them
+    // there, so adding speculative_count would count them twice).
     pub fn memory() -> Option<(u32, u64, u64)> {
         let total = sysctl_number("hw.memsize")?;
         if total == 0 {
@@ -1081,7 +1082,7 @@ mod sys {
             return None;
         }
         let page = page_size();
-        let free = (u64::from(vm.free_count) + u64::from(vm.inactive_count) + u64::from(vm.speculative_count)).saturating_mul(page);
+        let free = (u64::from(vm.free_count) + u64::from(vm.inactive_count)).saturating_mul(page);
         let available = free.min(total);
         let load = (((total - available) as f64) * 100.0 / total as f64).round().clamp(0.0, 100.0) as u32;
         Some((load, total, available))

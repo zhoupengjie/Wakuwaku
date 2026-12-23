@@ -432,6 +432,9 @@ fn main() {
             // what an install of a pack cut short left, cleared away.
             let _ = app.asset_protocol_scope().allow_directory(packs::root(&dir, addons::Kind::Wallpaper).join(".previews"), true);
             packs::start(&dir);
+            // A wallpaper slideshow kept goes on turning without the settings
+            // opened (a Mac's own thread; Windows' slideshow is the system's).
+            paper::start();
             notify::register(&dir);
 
             let today = widgets::Today::load(&dir, &widgets::local_date());

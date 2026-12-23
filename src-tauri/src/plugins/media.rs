@@ -425,7 +425,8 @@ mod smtc {
 #[cfg(target_os = "macos")]
 mod smtc {
     use std::ffi::c_void;
-    use std::sync::{Arc, Mutex, OnceLock};
+    use std::sync::{mpsc, OnceLock};
+    use std::time::Duration;
 
     use block2::RcBlock;
     use core_foundation::base::{CFType, TCFType};
@@ -434,21 +435,23 @@ mod smtc {
     use core_foundation::string::{CFString, CFStringRef};
     use objc2::runtime::AnyObject;
 
-    use super::{Player, Playing, State};
+    use super::{Playing, Player, State};
 
+    // dispatch_get_global_queue(0, 0): libSystem's own global queue, where
+    // MediaRemote calls the block.
     #[link(name = "System")]
     extern "C" {
         fn dispatch_get_global_queue(identifier: isize, flags: usize) -> *mut c_void;
-        fn dispatch_semaphore_create(value: isize) -> *mut c_void;
-        fn dispatch_semaphore_wait(dsema: *mut c_void, timeout: u64) -> isize;
-        fn dispatch_semaphore_signal(dsema: *mut c_void) -> isize;
-        fn dispatch_time(now: u64, delta: i64) -> u64;
-        fn dispatch_release(obj: *mut c_void);
     }
 
     type GetInfo = extern "C" fn(*mut c_void, *mut c_void);
     type GetName = extern "C" fn(*mut c_void, *mut c_void);
     type SendCommand = extern "C" fn(i32, *const c_void);
+    // What MediaRemote's callbacks are: a block taking one object (the
+    // now-playing dictionary, the app's name string).
+    type Reply = dyn Fn(*mut AnyObject);
+
+    const WAIT_MS: u64 = 800;
 
     struct Api {
         info: GetInfo,
@@ -487,25 +490,27 @@ mod smtc {
         unsafe { dispatch_get_global_queue(0, 0) }
     }
 
-    // Waits up to so long for a callback that signals this semaphore; the
-    // object is released either way.
-    fn wait(sem: *mut c_void, ms: i64) {
-        // SAFETY: a semaphore of ours, signalled once by the callback.
-        unsafe {
-            dispatch_semaphore_wait(sem, dispatch_time(0, ms * 1_000_000));
-            dispatch_release(sem);
-        }
+    // A question MediaRemote answers in a block, maybe late: the block
+    // sends the answer through a Rust channel, so one that comes after the
+    // wait has given up finds the receiver gone and is dropped. (A dispatch
+    // semaphore released at the timeout was signalled by that callback after
+    // it was freed.) The block owns nothing but the Sender.
+    fn ask<T: Send + 'static>(ms: u64, read: impl Fn(*mut AnyObject) -> T + Send + 'static, start: impl FnOnce(&RcBlock<Reply>)) -> Option<T> {
+        let (tx, rx) = mpsc::channel::<T>();
+        let block: RcBlock<Reply> = RcBlock::new(move |value: *mut AnyObject| {
+            let _ = tx.send(read(value));
+        });
+        start(&block);
+        rx.recv_timeout(Duration::from_millis(ms)).ok()
     }
 
     fn read_info(api: &Api) -> Option<Playing> {
-        let slot: Arc<Mutex<Option<Option<Playing>>>> = Arc::new(Mutex::new(None));
-        // SAFETY: a semaphore of our own.
-        let sem = unsafe { dispatch_semaphore_create(0) };
-        let slot2 = slot.clone();
-        let handler = RcBlock::new(move |dict: *mut AnyObject| {
-            let playing = if dict.is_null() {
-                None
-            } else {
+        let got = ask(
+            WAIT_MS,
+            |dict| {
+                if dict.is_null() {
+                    return None;
+                }
                 // SAFETY: MediaRemote's dictionary, alive for the callback;
                 // read into our own strings and numbers while it is.
                 let d: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(dict as core_foundation::dictionary::CFDictionaryRef) };
@@ -519,42 +524,33 @@ mod smtc {
                 let duration_ms = number("kMRMediaRemoteNowPlayingInfoDuration").filter(|&v| v > 0.0).map(|v| (v * 1000.0) as u64);
                 let position_ms = number("kMRMediaRemoteNowPlayingInfoElapsedTime").filter(|&v| v >= 0.0).map(|v| (v * 1000.0) as u64);
                 Some(Playing { app: String::new(), title, artist, album, state, position_ms, duration_ms, can_prev: true, can_next: true, can_toggle: true })
-            };
-            *slot2.lock().unwrap() = Some(playing);
-            // SAFETY: our own semaphore.
-            unsafe { dispatch_semaphore_signal(sem) };
-        });
-        // SAFETY: the block lives until the wait is over; MediaRemote keeps
-        // it till the callback runs.
-        let ptr = &*handler as *const _ as *mut c_void;
-        (api.info)(queue(), ptr);
-        wait(sem, 800);
-        let got = slot.lock().unwrap().take();
+            },
+            |block| {
+                // The block lives until the wait is over (and MediaRemote
+                // copies it for the callback); a function pointer calls safely.
+                (api.info)(queue(), &**block as *const _ as *mut c_void);
+            },
+        );
         got.flatten()
     }
 
     fn app_name(api: &Api) -> String {
         let Some(f) = api.name else { return String::new() };
-        let slot: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
-        // SAFETY: a semaphore of our own.
-        let sem = unsafe { dispatch_semaphore_create(0) };
-        let slot2 = slot.clone();
-        let handler = RcBlock::new(move |name: *mut AnyObject| {
-            let text = if name.is_null() {
-                String::new()
-            } else {
-                // SAFETY: MediaRemote's string; read while it is alive.
-                unsafe { CFString::wrap_under_get_rule(name as CFStringRef).to_string() }
-            };
-            *slot2.lock().unwrap() = Some(text);
-            // SAFETY: our own semaphore.
-            unsafe { dispatch_semaphore_signal(sem) };
-        });
-        // SAFETY: as in read_info.
-        let ptr = &*handler as *const _ as *mut c_void;
-        (f)(queue(), ptr);
-        wait(sem, 800);
-        let got = slot.lock().unwrap().take();
+        let got = ask(
+            WAIT_MS,
+            |name| {
+                if name.is_null() {
+                    String::new()
+                } else {
+                    // SAFETY: MediaRemote's string; read while it is alive.
+                    unsafe { CFString::wrap_under_get_rule(name as CFStringRef).to_string() }
+                }
+            },
+            |block| {
+                // As in read_info.
+                (f)(queue(), &**block as *const _ as *mut c_void);
+            },
+        );
         got.unwrap_or_default()
     }
 
@@ -591,6 +587,47 @@ mod smtc {
     pub fn open() -> Result<Box<dyn Player>, String> {
         api()?;
         Ok(Box::new(Mac))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        // The wait gives up before the answer arrives: the block still runs
+        // later (MediaRemote keeps it), sends into the closed channel and
+        // ends, touching nothing the wait had freed.
+        #[test]
+        fn a_late_answer_after_the_wait_is_dropped_safely() {
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let done2 = done.clone();
+            // RcBlock is !Send (its closure may hold anything); this one
+            // holds only the channel's Sender, which is Send.
+            struct Sent(RcBlock<Reply>);
+            unsafe impl Send for Sent {}
+            impl Sent {
+                fn call(&self, value: *mut AnyObject) {
+                    self.0.call((value,));
+                }
+            }
+            let got: Option<u32> = ask(
+                50,
+                |_value| 7u32,
+                |block| {
+                    let block = Sent(block.clone());
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(200));
+                        block.call(std::ptr::null_mut::<AnyObject>());
+                        done2.store(true, std::sync::atomic::Ordering::SeqCst);
+                    });
+                },
+            );
+            assert_eq!(got, None, "the wait gives up before the answer");
+            let t0 = std::time::Instant::now();
+            while !done.load(std::sync::atomic::Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(done.load(std::sync::atomic::Ordering::SeqCst), "the late block ran to its end");
+        }
     }
 }
 

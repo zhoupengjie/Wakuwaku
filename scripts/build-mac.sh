@@ -15,7 +15,9 @@ export PATH="$HOME/.cargo/bin:$PATH"
 
 cd "$ROOT/src-tauri"
 if [ "$PROFILE" = "release" ]; then
-  cargo build --locked --release
+  # WAKUWAKU_ASSET=1: build.rs leaves the source tree out (data.rs), so a
+  # release build run from here is not tied to this checkout.
+  WAKUWAKU_ASSET=1 cargo build --locked --release
   TARGET="target/release"
 else
   cargo build --locked
@@ -67,6 +69,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# An ad-hoc signature: enough for a stable identity on this machine.
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+# An ad-hoc signature: enough for a stable identity on this machine. Its
+# errors are kept: a failed signature stops the script (set -e).
+codesign --force --deep --sign - "$APP"
 echo "$APP"

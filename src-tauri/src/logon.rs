@@ -817,7 +817,114 @@ mod login {
     }
 }
 
-#[cfg(not(windows))]
+// A Mac's start at login: a LaunchAgent of hers in ~/Library/LaunchAgents,
+// read by launchd at every login, starting this program with the same
+// --wakuwaku-at-login run the Windows Run value uses. The switch is that
+// file: written when on, removed when off. Kept to where she is when she
+// starts on her own port, as on Windows.
+#[cfg(target_os = "macos")]
+mod login {
+    use super::{AT_LOGIN_FLAG, BY_RUN};
+    use std::path::PathBuf;
+
+    const LABEL: &str = "com.zhoupengjie.wakuwaku";
+
+    fn plist_path() -> Option<PathBuf> {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library").join("LaunchAgents").join(format!("{LABEL}.plist")))
+    }
+
+    fn escape(text: &str) -> String {
+        text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    }
+
+    fn plist_text(exe: &str) -> String {
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{LABEL}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{}</string>
+    <string>{AT_LOGIN_FLAG}</string>
+    <string>{BY_RUN}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
+</dict>
+</plist>
+"#,
+            escape(exe)
+        )
+    }
+
+    fn exe_now() -> String {
+        crate::data::exe().unwrap_or_default().to_string_lossy().into_owned()
+    }
+
+    // The plist starts this program and runs at load.
+    fn names(text: &str, exe: &str) -> bool {
+        text.contains(&format!("<string>{}</string>", escape(exe))) && text.contains("<key>RunAtLoad</key>")
+    }
+
+    pub fn is_on() -> bool {
+        let Some(path) = plist_path() else { return false };
+        let exe = exe_now();
+        std::fs::read_to_string(path).is_ok_and(|text| names(&text, &exe))
+    }
+
+    pub fn set(on: bool) -> Result<(), String> {
+        let path = plist_path().ok_or("no home folder")?;
+        let exe = exe_now();
+        if on {
+            let dir = path.parent().ok_or("no LaunchAgents folder")?;
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            std::fs::write(&path, plist_text(&exe)).map_err(|e| e.to_string())?;
+            // If it was turned off in System Settings' login items, turn it
+            // back on there too, as asked here (best effort).
+            if let Ok(uid) = std::process::Command::new("id").arg("-u").output() {
+                let uid = String::from_utf8_lossy(&uid.stdout).trim().to_string();
+                if !uid.is_empty() {
+                    let _ = std::process::Command::new("launchctl").args(["enable", &format!("gui/{uid}/{LABEL}")]).output();
+                }
+            }
+        } else {
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
+    }
+
+    // As she starts on her own port: a plist pointing at another program that
+    // is gone is written anew for this one; never made where there was none.
+    pub fn at_start() -> Vec<String> {
+        let mut said = Vec::new();
+        let Some(path) = plist_path() else { return said };
+        let exe = exe_now();
+        let Ok(text) = std::fs::read_to_string(&path) else { return said };
+        if names(&text, &exe) || crate::data::from_source() || !std::path::Path::new(&exe).is_file() {
+            return said;
+        }
+        match std::fs::write(&path, plist_text(&exe)) {
+            Ok(()) => said.push(format!("start at login pointed at another program (gone); now {exe}")),
+            Err(e) => said.push(format!("start at login not written anew: {e}")),
+        }
+        said
+    }
+
+    pub fn task_unwanted() -> bool {
+        false
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod login {
     pub fn is_on() -> bool {
         false

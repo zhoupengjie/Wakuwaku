@@ -44,4 +44,3 @@ pub fn tell(_key: u64, _press: Press, _at: (i32, i32)) -> bool {
     false
 }
 pub fn set_rects(_rects: Vec<(u64, (i32, i32, i32, i32))>) {}
-}

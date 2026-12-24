@@ -139,14 +139,17 @@ pub fn menu(sh: &Shared, over: Over) -> tauri::Result<Menu<Wry>> {
     for (key, on) in [("walk", config.walk), ("look", config.look)] {
         menu.append(&CheckMenuItem::with_id(app, key, t(&format!("menu.{key}")), true, on, None::<&str>)?)?;
     }
-    // Her home: the island, the taskbar, or the top bar and the dock.
-    let homes = Submenu::new(app, t("menu.home"), true)?;
-    let display = config.display.clone();
-    for id in ["island", "taskbar", "split"] {
-        let on = if id == "island" { home == "island" } else { display.as_deref() == Some(id) };
-        homes.append(&CheckMenuItem::with_id(app, format!("display:{id}"), t(&format!("menu.{id}")), true, on, None::<&str>)?)?;
+    // Her home: the island, the taskbar, or the top bar and the dock. A Mac
+    // has only the island: the other two take over Windows' own taskbar.
+    if cfg!(windows) {
+        let homes = Submenu::new(app, t("menu.home"), true)?;
+        let display = config.display.clone();
+        for id in ["island", "taskbar", "split"] {
+            let on = if id == "island" { home == "island" } else { display.as_deref() == Some(id) };
+            homes.append(&CheckMenuItem::with_id(app, format!("display:{id}"), t(&format!("menu.{id}")), true, on, None::<&str>)?)?;
+        }
+        menu.append(&homes)?;
     }
-    menu.append(&homes)?;
     menu.append(&MenuItem::with_id(app, "out", out_label, true, None::<&str>)?)?;
     menu.append(&MenuItem::with_id(app, "corner", t("menu.backToCorner"), true, None::<&str>)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;

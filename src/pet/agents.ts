@@ -200,7 +200,7 @@ const TABLE: Agent[] = [
       status: ['yes', 'ag.cap.status.zcode'],
       approve: ['yes', 'ag.cap.approve.zcode'],
       choose: ['no', 'ag.cap.choose.zcode'],
-      stats: ['yes', 'ag.cap.stats.turns'],
+      stats: ['yes', 'ag.cap.stats.tokens'],
       mail: ['no', 'ag.cap.mail.no'],
     },
   },

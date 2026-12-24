@@ -110,7 +110,7 @@ test('what she can do is what the code does', () => {
   const counted = new Set([...fields.matchAll(/\n\s+(\w+): /g)].map(m => m[1]))
   const withTokens = Agents.TABLE.filter(a => ['ag.cap.stats.tokens', 'ag.cap.stats.agy', 'ag.cap.stats.reasonix'].includes(a.caps.stats[1])).map(a => a.id)
   assert.deepEqual(withTokens, Agents.TABLE.filter(a => counted.has(a.id)).map(a => a.id))
-  assert.deepEqual(withTokens, ['claude', 'codex', 'agy', 'omp', 'dsh', 'reasonix'])
+  assert.deepEqual(withTokens, ['claude', 'codex', 'agy', 'omp', 'zcode', 'dsh', 'reasonix'])
 })
 
 test('found here or not', () => {

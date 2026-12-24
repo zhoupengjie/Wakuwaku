@@ -27,4 +27,3 @@ pub fn trace_this_thread() {}
 pub fn icons(_mon: super::Mon, _sf: f64) -> Option<Vec<[f64; 4]>> {
     Some(Vec::new())
 }
-}

@@ -511,6 +511,8 @@ export function settingsPage(Island: IslandFace | null, Picker: PickerFace | nul
       ['sound', 'sound', T('settings.sound'), s.sound],
       ['home', 'pill', T(HOME_KEY[s.display as string] || 's.displayIsland'), true],
     ]
+    // A Mac has only the island as her home: no next home to press to.
+    if (pet.mac) tiles.pop()
     return `${sec(T('home.sessions'))}<div class="grp">${list}</div>
       ${sec(T('s.quick'))}<div class="tiles">${tiles
         .map(([key, icon, label, on]) => `<div class="tile${on ? ' on' : ''}" data-tile="${key}"><span class="c">${svg(icon)}</span>${esc(label)}</div>`)
@@ -1371,7 +1373,10 @@ export function settingsPage(Island: IslandFace | null, Picker: PickerFace | nul
         if (!st.snap.hidden) return patch({ out: s.out !== true })
         return pet.settings.showPet(true).then(got => ((st.snap = got), draw()))
       }
-      if (key === 'home') return patch({ display: HOMES[(HOMES.indexOf(s.display as string) + 1) % HOMES.length] })
+      if (key === 'home') {
+        if (!pet.mac) return patch({ display: HOMES[(HOMES.indexOf(s.display as string) + 1) % HOMES.length] })
+        return
+      }
       return patch({ [key]: !s[key as keyof Settings] })
     }
     const mode = at('[data-mode]')

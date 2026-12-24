@@ -42,10 +42,13 @@ mod codex {
             json!({ "mood": "working", "detail": "Bash", "event": "tool-start", "step": { "key": "step.command", "vars": { "what": "cargo test" } },
                     "toolId": "u1", "agent": "codex", "session": "s", "turn": "t1", "project": "pet" })
         );
-        let patch = "*** Begin Patch\n*** Add File: D:\\w\\note.txt\n+x\n*** End Patch";
-        let m = to_message(&event("PostToolUse", json!({ "tool_name": "apply_patch", "tool_input": { "command": patch } }))).unwrap();
-        assert_eq!((m["event"].as_str(), m["file"].as_str()), (Some("tool-done"), Some("D:\\w\\note.txt")));
-        let m = to_message(&event("PreToolUse", json!({ "tool_name": "apply_patch", "tool_input": { "command": patch } }))).unwrap();
+        // An absolute path where the code runs: a Windows drive there, a
+        // rooted path on a Mac (where a drive-letter path is but a name).
+        let note = if cfg!(windows) { r"D:\w\note.txt" } else { "/w/note.txt" };
+        let patch = format!("*** Begin Patch\n*** Add File: {note}\n+x\n*** End Patch");
+        let m = to_message(&event("PostToolUse", json!({ "tool_name": "apply_patch", "tool_input": { "command": &patch } }))).unwrap();
+        assert_eq!((m["event"].as_str(), m["file"].as_str()), (Some("tool-done"), Some(note)));
+        let m = to_message(&event("PreToolUse", json!({ "tool_name": "apply_patch", "tool_input": { "command": &patch } }))).unwrap();
         assert_eq!(m["step"], json!({ "key": "step.edit", "vars": { "file": "note.txt" } }));
         let m = to_message(&event("UserPromptSubmit", json!({ "prompt": "fix the login page" }))).unwrap();
         assert_eq!((m["event"].as_str(), m["task"].as_str()), (Some("turn-start"), Some("fix the login page")));
@@ -267,14 +270,16 @@ mod opencode {
 
     #[test]
     fn edits_name_their_files() {
-        let m = message("session.tool.success", json!({ "tool": "edit", "input": { "path": "Z:\\p\\src\\a.rs", "oldString": "a", "newString": "b" } })).unwrap();
-        assert_eq!((m["detail"].as_str(), m["file"].as_str()), (Some("Edit"), Some("Z:\\p\\src\\a.rs")));
+        let file = if cfg!(windows) { r"Z:\p\src\a.rs" } else { "/p/src/a.rs" };
+        let m = message("session.tool.success", json!({ "tool": "edit", "input": { "path": file, "oldString": "a", "newString": "b" } })).unwrap();
+        assert_eq!((m["detail"].as_str(), m["file"].as_str()), (Some("Edit"), Some(file)));
         let patch = "*** Begin Patch\n*** Add File: hello.txt\n+hi\n*** Update File: b.txt\n@@\n-a\n+b\n*** End Patch";
         let m = message("session.tool.called", json!({ "tool": "patch", "input": { "patchText": patch } })).unwrap();
         assert_eq!(m["step"], json!({ "key": "step.edit", "vars": { "file": "hello.txt +1" } }));
         let m = message("session.tool.success", json!({ "tool": "patch", "input": { "patchText": patch } })).unwrap();
         // Its first file by its whole path (agent-core keeps every one: zhoupengjie/agent-hub#2).
-        assert_eq!((m["detail"].as_str(), m["file"].as_str()), (Some("apply_patch"), Some("Z:\\nowhere\\oc3\\hello.txt")));
+        let whole = std::path::Path::new("Z:\\nowhere\\oc3").join("hello.txt").to_string_lossy().into_owned();
+        assert_eq!((m["detail"].as_str(), m["file"].as_str()), (Some("apply_patch"), Some(whole.as_str())));
         let m = message("session.tool.called", json!({ "tool": "read", "input": { "path": "/x/notes.md" } })).unwrap();
         assert_eq!(m["step"], json!({ "key": "step.read", "vars": { "file": "notes.md" } }));
         // A tool of its own (an MCP server's): by its name.
@@ -454,8 +459,9 @@ mod reasonix {
         assert_eq!((m["session"].as_str(), m["within"].as_bool(), m["mood"].as_str()), (Some("rx-7f3a"), Some(true), Some("working")));
         assert_eq!(m["step"], json!({ "key": "step.search", "vars": { "what": "TODO" } }));
         // Its edits count as the session's; a failure of its tool is said by no reaction of its own.
-        let m = to_message(&event("PostToolUse", json!({ "sessionId": "rx-7f3a:subagent:call_7", "toolName": "write_file", "toolArgs": { "path": "C:\\w\\n.md" } }))).unwrap();
-        assert_eq!((m["file"].as_str(), m["within"].as_bool()), (Some("C:\\w\\n.md"), Some(true)));
+        let md = if cfg!(windows) { r"C:\w\n.md" } else { "/w/n.md" };
+        let m = to_message(&event("PostToolUse", json!({ "sessionId": "rx-7f3a:subagent:call_7", "toolName": "write_file", "toolArgs": { "path": md } }))).unwrap();
+        assert_eq!((m["file"].as_str(), m["within"].as_bool()), (Some(md), Some(true)));
         let m = to_message(&event("PostToolUseFailure", json!({ "sessionId": "rx-7f3a:guardian", "toolName": "bash", "error": "exit 1" }))).unwrap();
         assert!(m.get("react").is_none() && m.get("say").is_none());
         // Never a turn, an ending or a session of its own.

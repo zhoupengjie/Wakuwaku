@@ -59,3 +59,25 @@ jobs:
       # The pages' types and the tests' (tsc -p . and tsc -p test).
       - run: npm run typecheck
       - run: node --test "test/*.test.ts"
+
+  # The macOS build: the same Rust tests on a Mac, where the Windows-only
+  # modules are stubs and the Mac ones compile (macos branch).
+  rust-macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: src-tauri
+    env:
+      CARGO_TERM_COLOR: always
+      RUST_BACKTRACE: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo test --locked

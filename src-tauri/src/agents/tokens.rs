@@ -37,6 +37,12 @@
 //                split by local date; each model call appends { total,
 //                prompt, completion, ... }, and a new turn adds { turn:
 //                true, ... } with no total (skipped).
+//   ZCode        <ZCode home>/cli/rollout/model-io-sess_*.jsonl: one model
+//                call a line (type "model_io"), request and response; the
+//                response's usage has inputTokens (what was read from the
+//                cache in them), outputTokens (its thinking in them),
+//                cacheReadTokens and totalTokens (input + output), counted
+//                once per requestId, by startedAt.
 // Only files written to today are read, each from where the last reading
 // stopped (and only whole lines, or whole frames). A new day starts from
 // nothing.
@@ -84,6 +90,8 @@ pub struct Tokens {
     omp_ids: HashMap<PathBuf, HashSet<String>>,
     omp: Count,
     reasonix: Count,
+    zcode_ids: HashSet<String>,
+    zcode: Count,
 }
 
 // "2026-10-09T07:25:43.995Z" in ms since 1970.
@@ -207,6 +215,7 @@ pub struct AgentDirs {
     pub dsh: PathBuf,
     pub omp: Vec<PathBuf>,
     pub reasonix: PathBuf,
+    pub zcode: PathBuf,
 }
 
 impl AgentDirs {
@@ -218,6 +227,7 @@ impl AgentDirs {
             dsh: dsh_dir(),
             omp: omp_dirs(),
             reasonix: reasonix_dir(),
+            zcode: zcode_dir(),
         }
     }
 }
@@ -272,6 +282,16 @@ impl Tokens {
             self.read_to.insert(path, to);
             for line in text.lines() {
                 self.dsh_line(line);
+            }
+        }
+        let mut zlogs = Vec::new();
+        written_since(&dirs.zcode, day_start, 2, is_jsonl, &mut zlogs);
+        for path in zlogs {
+            let from = self.read_to.get(&path).copied().unwrap_or(0);
+            let Some((text, to)) = new_lines(&path, from) else { continue };
+            self.read_to.insert(path.clone(), to);
+            for line in text.lines() {
+                self.zcode_line(line);
             }
         }
     }
@@ -388,10 +408,32 @@ impl Tokens {
         self.reasonix.output += e["completion"].as_u64().unwrap_or(0);
     }
 
+    // A model call ZCode made: its response's usage, once per requestId
+    // (a retry or a line written again names the same request). totalTokens
+    // is input plus output; outputTokens is the reply's, its thinking in it;
+    // what was read from the cache is in inputTokens too.
+    fn zcode_line(&mut self, line: &str) {
+        if !line.contains("\"usage\"") {
+            return;
+        }
+        let Ok(e) = serde_json::from_str::<Value>(line) else { return };
+        let usage = &e["response"]["usage"];
+        let id = e["requestId"].as_str().unwrap_or("");
+        let at = e["startedAt"].as_str().and_then(parse_time).or_else(|| e["completedAt"].as_str().and_then(parse_time)).unwrap_or(0);
+        if e["type"] != "model_io" || at < self.day_start || !usage.is_object() || id.is_empty() || !self.zcode_ids.insert(id.to_string()) {
+            return;
+        }
+        let n = |k: &str| usage[k].as_u64().unwrap_or(0);
+        let output = n("outputTokens");
+        let total = usage["totalTokens"].as_u64().unwrap_or(n("inputTokens") + output);
+        self.zcode.total += total;
+        self.zcode.output += output;
+    }
+
     pub fn count(&self) -> Count {
         let mut sum = self.claude;
-        sum.total += self.agy.total + self.dsh.total + self.omp.total + self.reasonix.total;
-        sum.output += self.agy.output + self.dsh.output + self.omp.output + self.reasonix.output;
+        sum.total += self.agy.total + self.dsh.total + self.omp.total + self.reasonix.total + self.zcode.total;
+        sum.output += self.agy.output + self.dsh.output + self.omp.output + self.reasonix.output + self.zcode.output;
         for s in self.codex.values() {
             if let Some(today) = s.today {
                 sum.total += today.total.saturating_sub(s.before.total);
@@ -453,6 +495,11 @@ pub fn reasonix_dir() -> PathBuf {
     crate::agents::connection::reasonix_home().join("stats")
 }
 
+// ZCode's model calls: its rollout folder.
+pub fn zcode_dir() -> PathBuf {
+    crate::agents::connection::zcode_dir().join("cli").join("rollout")
+}
+
 pub const EVERY: Duration = Duration::from_secs(60);
 
 #[cfg(test)]
@@ -510,6 +557,7 @@ mod tests {
             dsh: dir.join("dsh"),
             omp: vec![],
             reasonix: dir.join("none"),
+            zcode: dir.join("zcode"),
         };
         t.update(&dirs, day, "2026-10-09");
         assert_eq!(t.count(), Count { total: 132 + 500 + 1320, output: 20 + 30 + 20 });
@@ -559,6 +607,7 @@ mod tests {
             dsh: sessions.clone(),
             omp: vec![],
             reasonix: none.clone(),
+            zcode: none.clone(),
         };
         let mut t = Tokens::default();
         let mut read = || {
@@ -647,9 +696,10 @@ mod tests {
             claude: none.clone(),
             codex: none.clone(),
             agy: vec![],
-            dsh: none,
+            dsh: none.clone(),
             omp: vec![omp_sessions],
             reasonix: rx_stats,
+            zcode: none,
         };
         let mut t = Tokens::default();
         t.update(&dirs, day, "2026-10-09");
@@ -677,6 +727,48 @@ mod tests {
         assert_eq!(t.count(), Count { total: 5900 + 999, output: 430 + 100 });
 
         // A new day starts from nothing:
+        t.update(&dirs, day + 86_400_000, "2026-10-10");
+        assert_eq!(t.count(), Count::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ZCode's model calls: one a line, its response's usage counted once per
+    // requestId, by startedAt; yesterday's left out, a retry not doubled.
+    #[test]
+    fn zcode_s_model_calls_are_counted_once_each() {
+        let dir = std::env::temp_dir().join(format!("wakuwaku-tokens-zcode-{}", std::process::id()));
+        let rollout = dir.join("zcode").join("rollout");
+        std::fs::create_dir_all(&rollout).unwrap();
+        let day = parse_time("2026-10-09T00:00:00.000Z").unwrap();
+        let call = |id: &str, at: &str, input: u64, out: u64, cache_read: u64| {
+            format!(r#"{{"type":"model_io","requestId":"{id}","startedAt":"{at}","completedAt":"{at}","response":{{"usage":{{"inputTokens":{input},"outputTokens":{out},"totalTokens":{},"cacheReadTokens":{cache_read},"reasoningTokens":0}}}}}}"#, input + out)
+        };
+        let lines = [
+            call("y", "2026-10-08T23:59:59.000Z", 1000, 10, 0), // yesterday
+            call("a", "2026-10-09T08:00:00.000Z", 500, 50, 400),
+            call("a", "2026-10-09T08:00:00.000Z", 500, 50, 400), // the same call, written again
+            // A line with no usage (a call that never answered): not counted.
+            r#"{"type":"model_io","requestId":"b","startedAt":"2026-10-09T08:01:00.000Z","response":{}}"#.to_string(),
+            call("c", "2026-10-09T08:02:00.000Z", 20, 5, 0),
+        ];
+        std::fs::write(rollout.join("model-io-sess_x.jsonl"), lines.join("\n") + "\n").unwrap();
+        let none = dir.join("none");
+        let dirs = AgentDirs {
+            claude: none.clone(),
+            codex: none.clone(),
+            agy: vec![],
+            dsh: none.clone(),
+            omp: vec![],
+            reasonix: none.clone(),
+            zcode: rollout.clone(),
+        };
+        let mut t = Tokens::default();
+        t.update(&dirs, day, "2026-10-09");
+        assert_eq!(t.count(), Count { total: 550 + 25, output: 50 + 5 });
+        // A new call appended: only it is counted; a new day starts from nothing.
+        std::io::Write::write_all(&mut std::fs::OpenOptions::new().append(true).open(rollout.join("model-io-sess_x.jsonl")).unwrap(), (call("d", "2026-10-09T09:00:00.000Z", 7, 3, 0) + "\n").as_bytes()).unwrap();
+        t.update(&dirs, day, "2026-10-09");
+        assert_eq!(t.count(), Count { total: 575 + 10, output: 55 + 3 });
         t.update(&dirs, day + 86_400_000, "2026-10-10");
         assert_eq!(t.count(), Count::default());
         let _ = std::fs::remove_dir_all(&dir);

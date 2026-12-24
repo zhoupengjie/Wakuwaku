@@ -979,7 +979,282 @@ mod sys {
     }
 }
 
-#[cfg(not(windows))]
+// A Mac's own counters: CPU time (Mach host_statistics), memory
+// (host_statistics64 and hw.memsize), uptime (kern.boottime), the network's
+// bytes (route's interface list, NET_RT_IFLIST2), the battery (IOKit's
+// power sources), and Low Power Mode (NSProcessInfo).
+#[cfg(target_os = "macos")]
+mod sys {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct HostCpuLoadInfo {
+        cpu_ticks: [u32; 4], // user, system, idle, nice
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct VmStatistics64 {
+        free_count: u32,
+        active_count: u32,
+        inactive_count: u32,
+        wire_count: u32,
+        zero_fill_count: u64,
+        reactivations: u64,
+        pageins: u64,
+        pageouts: u64,
+        faults: u64,
+        cow_faults: u64,
+        lookups: u64,
+        hits: u64,
+        purges: u64,
+        purgeable_count: u32,
+        speculative_count: u32,
+        decompressions: u64,
+        compressions: u64,
+        swapins: u64,
+        swapouts: u64,
+        compressor_page_count: u32,
+        throttled_count: u32,
+        external_page_count: u32,
+        internal_page_count: u32,
+        total_uncompressed_pages_in_compressor: u64,
+    }
+
+    #[link(name = "System")]
+    extern "system" {
+        fn mach_host_self() -> u32;
+        fn host_statistics(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
+        fn host_statistics64(host: u32, flavor: i32, info: *mut i32, count: *mut u32) -> i32;
+    }
+
+    const HOST_CPU_LOAD_INFO: i32 = 3;
+    const HOST_VM_INFO64: i32 = 4;
+
+    // (idle, busy) CPU ticks so far, all cores: the same shape as Windows'
+    // GetSystemTimes.
+    pub fn times() -> Option<(u64, u64)> {
+        let mut info = HostCpuLoadInfo::default();
+        let mut count = (std::mem::size_of::<HostCpuLoadInfo>() / 4) as u32;
+        // SAFETY: our own buffer, its size the count says.
+        let ok = unsafe { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, &mut info as *mut _ as *mut i32, &mut count) } == 0;
+        if !ok {
+            return None;
+        }
+        let [user, system, idle, nice] = info.cpu_ticks;
+        Some((u64::from(idle), u64::from(user) + u64::from(system) + u64::from(nice)))
+    }
+
+    fn page_size() -> u64 {
+        // SAFETY: a constant name, no pointers.
+        let size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        if size > 0 {
+            size as u64
+        } else {
+            16384
+        }
+    }
+
+    fn sysctl_number(name: &str) -> Option<u64> {
+        let mut value: u64 = 0;
+        let mut len = std::mem::size_of::<u64>();
+        let key = format!("{name}\0");
+        // SAFETY: our own buffer and its length; the name is NUL-ended.
+        let ok = unsafe { libc::sysctlbyname(key.as_ptr() as *const libc::c_char, &mut value as *mut _ as *mut c_void, &mut len, std::ptr::null_mut(), 0) };
+        (ok == 0 && len == std::mem::size_of::<u64>()).then_some(value)
+    }
+
+    // The memory's load (%), its total and what is available (bytes): free
+    // and inactive pages count as available, as Activity Monitor has it
+    // (free_count already includes the speculative pages: XNU counts them
+    // there, so adding speculative_count would count them twice).
+    pub fn memory() -> Option<(u32, u64, u64)> {
+        let total = sysctl_number("hw.memsize")?;
+        if total == 0 {
+            return None;
+        }
+        let mut vm = VmStatistics64::default();
+        let mut count = (std::mem::size_of::<VmStatistics64>() / 4) as u32;
+        // SAFETY: our own buffer, its size the count says.
+        let ok = unsafe { host_statistics64(mach_host_self(), HOST_VM_INFO64, &mut vm as *mut _ as *mut i32, &mut count) } == 0;
+        if !ok {
+            return None;
+        }
+        let page = page_size();
+        let free = (u64::from(vm.free_count) + u64::from(vm.inactive_count)).saturating_mul(page);
+        let available = free.min(total);
+        let load = (((total - available) as f64) * 100.0 / total as f64).round().clamp(0.0, 100.0) as u32;
+        Some((load, total, available))
+    }
+
+    pub fn memory_load() -> Option<u32> {
+        memory().map(|m| m.0)
+    }
+
+    // How long the Mac has been up (ms), from kern.boottime.
+    pub fn up_ms() -> u64 {
+        let mut tv: libc::timeval = unsafe { std::mem::zeroed() };
+        let mut len = std::mem::size_of::<libc::timeval>();
+        // SAFETY: our own timeval and its length; the name is NUL-ended.
+        let ok = unsafe { libc::sysctlbyname(b"kern.boottime\0".as_ptr() as *const libc::c_char, &mut tv as *mut _ as *mut c_void, &mut len, std::ptr::null_mut(), 0) };
+        if ok != 0 || tv.tv_sec <= 0 {
+            return 0;
+        }
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        now.saturating_sub(tv.tv_sec as u64) * 1000
+    }
+
+    // Low Power Mode (Control Center's), through NSProcessInfo.
+    fn low_power() -> bool {
+        use objc2::runtime::AnyObject;
+        use objc2::{class, msg_send};
+        // SAFETY: NSProcessInfo's singleton; the getter answers a BOOL.
+        unsafe {
+            let info: *mut AnyObject = msg_send![class!(NSProcessInfo), processInfo];
+            if info.is_null() {
+                return false;
+            }
+            let on: bool = msg_send![info, isLowPowerModeEnabled];
+            on
+        }
+    }
+
+    // The battery through IOKit's power sources (IOPowerSources.h): the
+    // internal battery's level, whether the wall feeds her, whether it is
+    // charging, and the minutes left on the battery.
+    pub fn power() -> Option<super::Power> {
+        use core_foundation::array::CFArray;
+        use core_foundation::base::{CFType, TCFType};
+        use core_foundation::boolean::CFBoolean;
+        use core_foundation::dictionary::CFDictionary;
+        use core_foundation::number::CFNumber;
+        use core_foundation::string::CFString;
+
+        #[link(name = "IOKit", kind = "framework")]
+        extern "C" {
+            fn IOPSCopyPowerSourcesInfo() -> core_foundation::base::CFTypeRef;
+            fn IOPSCopyPowerSourcesList(blob: core_foundation::base::CFTypeRef) -> core_foundation::array::CFArrayRef;
+            fn IOPSGetPowerSourceDescription(blob: core_foundation::base::CFTypeRef, source: core_foundation::base::CFTypeRef) -> core_foundation::dictionary::CFDictionaryRef;
+        }
+
+        // SAFETY: the CF objects returned are ours and released with
+        // TCFType; a source's description is borrowed while the info lives.
+        unsafe {
+            let info = IOPSCopyPowerSourcesInfo();
+            if info.is_null() {
+                return None;
+            }
+            let blob = CFType::wrap_under_create_rule(info);
+            let list_ptr = IOPSCopyPowerSourcesList(blob.as_CFTypeRef());
+            if list_ptr.is_null() {
+                return None;
+            }
+            let list = CFArray::<CFType>::wrap_under_create_rule(list_ptr);
+            for item in &list {
+                let desc_ptr = IOPSGetPowerSourceDescription(blob.as_CFTypeRef(), item.as_CFTypeRef());
+                if desc_ptr.is_null() {
+                    continue;
+                }
+                let desc: CFDictionary<CFString, CFType> = CFDictionary::wrap_under_get_rule(desc_ptr);
+                let text = |key: &str| desc.find(&CFString::new(key)).and_then(|v| v.downcast::<CFString>()).map(|s| s.to_string());
+                if text("Type").as_deref() != Some("InternalBattery") {
+                    continue;
+                }
+                let number = |key: &str| desc.find(&CFString::new(key)).and_then(|v| v.downcast::<CFNumber>()).and_then(|n| n.to_i32());
+                let (Some(current), Some(max)) = (number("Current Capacity"), number("Max Capacity")) else { continue };
+                if max <= 0 {
+                    continue;
+                }
+                let percent = ((current as f64) * 100.0 / max as f64).round().clamp(0.0, 100.0) as u8;
+                let plugged = text("Power Source State").as_deref() == Some("AC Power");
+                let charging = desc.find(&CFString::new("Is Charging")).and_then(|v| v.downcast::<CFBoolean>()).is_some_and(|b| bool::from(b));
+                let left = (!plugged).then(|| number("Time to Empty").filter(|&m| m > 0).map(|m| m as u32 * 60)).flatten();
+                return Some(super::Power { percent, plugged, charging, saver: low_power(), critical: percent <= 5, left });
+            }
+            None
+        }
+    }
+
+    // (percent, plugged in, seconds left if known), or None without a battery.
+    pub fn battery() -> Option<(u8, bool, Option<u32>)> {
+        let p = power()?;
+        Some((p.percent, p.plugged, p.left))
+    }
+
+    pub fn battery_font() -> Option<Vec<u8>> {
+        None
+    }
+
+    pub fn battery_percent_shown() -> bool {
+        false
+    }
+
+    // The network's bytes so far, all adapters but loopback, from route's
+    // interface list (sysctl NET_RT_IFLIST2). The third answer is "the
+    // adapters counted changed": never known here, false.
+    pub struct Net;
+
+    impl Net {
+        pub fn new() -> Net {
+            Net
+        }
+
+        pub fn read(&mut self) -> Option<(u64, u64, bool)> {
+            const CTL_NET: i32 = 4;
+            const PF_ROUTE: i32 = 17;
+            const NET_RT_IFLIST2: i32 = 6;
+            const RTM_IFINFO2: u8 = 0x12;
+            const IFF_LOOPBACK: i32 = 0x8;
+            let mut mib: [i32; 6] = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0];
+            let mut len: usize = 0;
+            // SAFETY: a size query; no buffer yet.
+            if unsafe { libc::sysctl(mib.as_mut_ptr(), 6, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) } != 0 || len == 0 {
+                return None;
+            }
+            let mut buf = vec![0u8; len];
+            // SAFETY: our own buffer of the size just asked.
+            if unsafe { libc::sysctl(mib.as_mut_ptr(), 6, buf.as_mut_ptr() as *mut c_void, &mut len, std::ptr::null_mut(), 0) } != 0 {
+                return None;
+            }
+            let (mut got, mut sent) = (0u64, 0u64);
+            let mut at = 0usize;
+            while at + 4 <= len {
+                let msglen = u16::from_ne_bytes([buf[at], buf[at + 1]]) as usize;
+                if msglen == 0 || at + msglen > len {
+                    break;
+                }
+                // if_msghdr2: type at 3, flags at 8, if_data64 at 32, its
+                // ibytes at 64 and obytes at 72 (so 96 and 104 here).
+                if buf[at + 3] == RTM_IFINFO2 && msglen >= 112 {
+                    let flags = i32::from_ne_bytes(buf[at + 8..at + 12].try_into().unwrap());
+                    if flags & IFF_LOOPBACK == 0 {
+                        got += u64::from_ne_bytes(buf[at + 96..at + 104].try_into().unwrap());
+                        sent += u64::from_ne_bytes(buf[at + 104..at + 112].try_into().unwrap());
+                    }
+                }
+                at += msglen;
+            }
+            Some((got, sent, false))
+        }
+    }
+
+    pub fn windows_build() -> u32 {
+        0
+    }
+
+    pub struct Counter;
+    impl Counter {
+        pub fn open(_path: &str) -> Option<Counter> {
+            None
+        }
+        pub fn value(&mut self) -> Option<f64> {
+            None
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod sys {
     pub fn times() -> Option<(u64, u64)> {
         None
@@ -2079,5 +2354,25 @@ mod tests {
         // Nothing read yet: none of them, the CPU's speed still asked for.
         let (_, _, gpu, disk, also) = card_hardware(&Round::default());
         assert_eq!((gpu, disk, also), (None, None, vec!["/cpu/0/clock/0".to_string()]));
+    }
+
+    // A Mac's own counters: the CPU's ticks grow, memory and uptime read,
+    // the network's counters are there, and a laptop's battery is a level.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_counters_read() {
+        let (idle, busy) = sys::times().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let (idle2, busy2) = sys::times().unwrap();
+        assert!(idle2 >= idle && busy2 >= busy && idle2 + busy2 > idle + busy);
+        let (load, total, available) = sys::memory().unwrap();
+        assert!(total > 0 && available <= total && load <= 100);
+        assert!(sys::up_ms() > 60_000);
+        let mut net = sys::Net::new();
+        let (got, sent, _) = net.read().unwrap();
+        assert!(got > 0 || sent > 0);
+        if let Some(p) = sys::power() {
+            assert!(p.percent <= 100);
+        }
     }
 }

@@ -417,7 +417,221 @@ mod smtc {
     }
 }
 
-#[cfg(not(windows))]
+// A Mac's now playing: MediaRemote's private framework (the one the system's
+// own Now Playing panel uses), opened through dlopen on first use. Its
+// dictionary has the title, artist, album, duration and elapsed time in
+// seconds, and the playback rate (1 playing, 0 paused); the app's name is
+// asked of it apart. Its commands are play, pause, toggle, next, previous.
+#[cfg(target_os = "macos")]
+mod smtc {
+    use std::ffi::c_void;
+    use std::sync::{mpsc, OnceLock};
+    use std::time::Duration;
+
+    use block2::RcBlock;
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::dictionary::CFDictionary;
+    use core_foundation::number::CFNumber;
+    use core_foundation::string::{CFString, CFStringRef};
+    use objc2::runtime::AnyObject;
+
+    use super::{Playing, Player, State};
+
+    // dispatch_get_global_queue(0, 0): libSystem's own global queue, where
+    // MediaRemote calls the block.
+    #[link(name = "System")]
+    extern "C" {
+        fn dispatch_get_global_queue(identifier: isize, flags: usize) -> *mut c_void;
+    }
+
+    type GetInfo = extern "C" fn(*mut c_void, *mut c_void);
+    type GetName = extern "C" fn(*mut c_void, *mut c_void);
+    type SendCommand = extern "C" fn(i32, *const c_void);
+    // What MediaRemote's callbacks are: a block taking one object (the
+    // now-playing dictionary, the app's name string).
+    type Reply = dyn Fn(*mut AnyObject);
+
+    const WAIT_MS: u64 = 800;
+
+    struct Api {
+        info: GetInfo,
+        name: Option<GetName>,
+        send: SendCommand,
+    }
+
+    fn api() -> Result<&'static Api, String> {
+        static API: OnceLock<Option<Api>> = OnceLock::new();
+        API.get_or_init(|| unsafe {
+            let path = c"/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote";
+            let handle = libc::dlopen(path.as_ptr(), libc::RTLD_NOW);
+            if handle.is_null() {
+                return None;
+            }
+            let sym = |name: &[u8]| libc::dlsym(handle, name.as_ptr() as *const libc::c_char);
+            let info = sym(b"MRMediaRemoteGetNowPlayingInfo\0");
+            let send = sym(b"MRMediaRemoteSendCommand\0");
+            let name = sym(b"MRMediaRemoteGetNowPlayingApplicationDisplayName\0");
+            if info.is_null() || send.is_null() {
+                return None;
+            }
+            Some(Api {
+                // SAFETY: the symbols are the functions their names say.
+                info: std::mem::transmute::<*mut c_void, GetInfo>(info),
+                name: (!name.is_null()).then(|| std::mem::transmute::<*mut c_void, GetName>(name)),
+                send: std::mem::transmute::<*mut c_void, SendCommand>(send),
+            })
+        })
+        .as_ref()
+        .ok_or_else(|| "what is playing is not to be read on this Mac (MediaRemote is not here)".to_string())
+    }
+
+    fn queue() -> *mut c_void {
+        // SAFETY: a constant query of the global concurrent queue.
+        unsafe { dispatch_get_global_queue(0, 0) }
+    }
+
+    // A question MediaRemote answers in a block, maybe late: the block
+    // sends the answer through a Rust channel, so one that comes after the
+    // wait has given up finds the receiver gone and is dropped. (A dispatch
+    // semaphore released at the timeout was signalled by that callback after
+    // it was freed.) The block owns nothing but the Sender.
+    fn ask<T: Send + 'static>(ms: u64, read: impl Fn(*mut AnyObject) -> T + Send + 'static, start: impl FnOnce(&RcBlock<Reply>)) -> Option<T> {
+        let (tx, rx) = mpsc::channel::<T>();
+        let block: RcBlock<Reply> = RcBlock::new(move |value: *mut AnyObject| {
+            let _ = tx.send(read(value));
+        });
+        start(&block);
+        rx.recv_timeout(Duration::from_millis(ms)).ok()
+    }
+
+    fn read_info(api: &Api) -> Option<Playing> {
+        let got = ask(
+            WAIT_MS,
+            |dict| {
+                if dict.is_null() {
+                    return None;
+                }
+                // SAFETY: MediaRemote's dictionary, alive for the callback;
+                // read into our own strings and numbers while it is.
+                let d: CFDictionary<CFString, CFType> = unsafe { CFDictionary::wrap_under_get_rule(dict as core_foundation::dictionary::CFDictionaryRef) };
+                let text = |key: &str| d.find(&CFString::new(key)).and_then(|v| v.downcast::<CFString>()).map(|s| s.to_string()).unwrap_or_default();
+                let number = |key: &str| d.find(&CFString::new(key)).and_then(|v| v.downcast::<CFNumber>()).and_then(|n| n.to_f64());
+                let title = text("kMRMediaRemoteNowPlayingInfoTitle");
+                let artist = text("kMRMediaRemoteNowPlayingInfoArtist");
+                let album = text("kMRMediaRemoteNowPlayingInfoAlbum");
+                let rate = number("kMRMediaRemoteNowPlayingInfoPlaybackRate").unwrap_or(0.0);
+                let state = if rate > 0.0 { State::Playing } else { State::Paused };
+                let duration_ms = number("kMRMediaRemoteNowPlayingInfoDuration").filter(|&v| v > 0.0).map(|v| (v * 1000.0) as u64);
+                let position_ms = number("kMRMediaRemoteNowPlayingInfoElapsedTime").filter(|&v| v >= 0.0).map(|v| (v * 1000.0) as u64);
+                Some(Playing { app: String::new(), title, artist, album, state, position_ms, duration_ms, can_prev: true, can_next: true, can_toggle: true })
+            },
+            |block| {
+                // The block lives until the wait is over (and MediaRemote
+                // copies it for the callback); a function pointer calls safely.
+                (api.info)(queue(), &**block as *const _ as *mut c_void);
+            },
+        );
+        got.flatten()
+    }
+
+    fn app_name(api: &Api) -> String {
+        let Some(f) = api.name else { return String::new() };
+        let got = ask(
+            WAIT_MS,
+            |name| {
+                if name.is_null() {
+                    String::new()
+                } else {
+                    // SAFETY: MediaRemote's string; read while it is alive.
+                    unsafe { CFString::wrap_under_get_rule(name as CFStringRef).to_string() }
+                }
+            },
+            |block| {
+                // As in read_info.
+                (f)(queue(), &**block as *const _ as *mut c_void);
+            },
+        );
+        got.unwrap_or_default()
+    }
+
+    struct Mac;
+
+    impl Player for Mac {
+        fn read(&mut self) -> Result<Option<Playing>, String> {
+            let api = api()?;
+            let Some(mut p) = read_info(api) else { return Ok(None) };
+            p.app = app_name(api);
+            if p.app.is_empty() {
+                p.app = "Now Playing".into();
+            }
+            // While paused the app's own name still says what it is.
+            Ok(Some(p))
+        }
+
+        fn press(&mut self, action: &str) -> Result<(), String> {
+            let api = api()?;
+            let command = match action {
+                "play" => 0,
+                "pause" => 1,
+                "toggle" => 2,
+                "next" => 4,
+                "prev" => 5,
+                _ => return Ok(()),
+            };
+            // SAFETY: a plain command, no options.
+            (api.send)(command, std::ptr::null());
+            Ok(())
+        }
+    }
+
+    pub fn open() -> Result<Box<dyn Player>, String> {
+        api()?;
+        Ok(Box::new(Mac))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        // The wait gives up before the answer arrives: the block still runs
+        // later (MediaRemote keeps it), sends into the closed channel and
+        // ends, touching nothing the wait had freed.
+        #[test]
+        fn a_late_answer_after_the_wait_is_dropped_safely() {
+            let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let done2 = done.clone();
+            // RcBlock is !Send (its closure may hold anything); this one
+            // holds only the channel's Sender, which is Send.
+            struct Sent(RcBlock<Reply>);
+            unsafe impl Send for Sent {}
+            impl Sent {
+                fn call(&self, value: *mut AnyObject) {
+                    self.0.call((value,));
+                }
+            }
+            let got: Option<u32> = ask(
+                50,
+                |_value| 7u32,
+                |block| {
+                    let block = Sent(block.clone());
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(200));
+                        block.call(std::ptr::null_mut::<AnyObject>());
+                        done2.store(true, std::sync::atomic::Ordering::SeqCst);
+                    });
+                },
+            );
+            assert_eq!(got, None, "the wait gives up before the answer");
+            let t0 = std::time::Instant::now();
+            while !done.load(std::sync::atomic::Ordering::SeqCst) && t0.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(done.load(std::sync::atomic::Ordering::SeqCst), "the late block ran to its end");
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod smtc {
     use super::Player;
 

@@ -336,7 +336,7 @@ mod tests {
         assert_eq!(with["hooks"]["PreToolUse"][0], theirs["hooks"]["PreToolUse"][0]);
         assert_eq!(
             with["hooks"]["PreToolUse"][1],
-            json!({ "command": r#""C:\Program Files\Wakuwaku\wakuwaku.exe" --wakuwaku-reasonix-hook PreToolUse"#, "timeout": 5000, "description": REASONIX_DESCRIPTION })
+            json!({ "command": reasonix_command(exe, "PreToolUse").unwrap(), "timeout": 5000, "description": REASONIX_DESCRIPTION })
         );
         assert_eq!(with["hooks"]["PreCompact"], theirs["hooks"]["PreCompact"]);
         assert_eq!(with["hooks"].as_object().unwrap().len(), REASONIX_EVENTS.len() + 1);

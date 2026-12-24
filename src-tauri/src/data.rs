@@ -30,6 +30,13 @@ pub fn folder() -> PathBuf {
     if let Some(data) = in_tree(1, "data").filter(|_| from_source()) {
         return data;
     }
+    // On a Mac she is an app bundle (Contents/MacOS/wakuwaku), where her data
+    // does not belong: ~/Library/Application Support/Wakuwaku, as other Mac
+    // apps keep theirs.
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home).join("Library").join("Application Support").join("Wakuwaku");
+    }
     let exe = std::env::current_exe().unwrap_or_default();
     exe.parent().map(|p| p.join("wakuwaku-data")).unwrap_or_else(|| "wakuwaku-data".into())
 }

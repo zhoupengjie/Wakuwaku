@@ -38,7 +38,42 @@ pub fn look() -> (bool, Option<Accent>) {
     (light, accent)
 }
 
-#[cfg(not(windows))]
+// A Mac's own light or dark mode (AppleInterfaceStyle: "Dark" when dark, no
+// value when light) and its accent colour (NSColor.controlAccentColor),
+// with the shades made as Windows' palette has them.
+#[cfg(target_os = "macos")]
+pub fn look() -> (bool, Option<Accent>) {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSString;
+
+    #[link(name = "AppKit", kind = "framework")]
+    extern "C" {}
+
+    // SAFETY: the defaults' string stays valid while read, compared at once.
+    let dark = unsafe {
+        let defaults: *mut AnyObject = msg_send![class!(NSUserDefaults), standardUserDefaults];
+        if defaults.is_null() {
+            false
+        } else {
+            let key = NSString::from_str("AppleInterfaceStyle");
+            let style: *mut AnyObject = msg_send![defaults, stringForKey: &*key];
+            if style.is_null() {
+                false
+            } else {
+                let dark_name = NSString::from_str("Dark");
+                let is_dark: bool = msg_send![style, isEqualToString: &*dark_name];
+                is_dark
+            }
+        }
+    };
+    let accent = crate::theme::current_accent()
+        .and_then(|hex| crate::theme::parse(&hex))
+        .and_then(|rgb| accent_of(&crate::theme::palette(rgb)));
+    (!dark, accent)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn look() -> (bool, Option<Accent>) {
     (false, None)
 }

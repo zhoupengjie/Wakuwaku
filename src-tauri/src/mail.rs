@@ -764,7 +764,47 @@ pub(crate) mod secret {
     }
 }
 
-#[cfg(not(windows))]
+// A Mac's login Keychain, generic password items: the same names Windows'
+// Credential Manager keeps, the account always "wakuwaku".
+#[cfg(target_os = "macos")]
+pub(crate) mod secret {
+    use security_framework::passwords::{delete_generic_password, get_generic_password, set_generic_password};
+
+    const ACCOUNT: &str = "wakuwaku";
+
+    // A mail account's, by its id.
+    fn target(id: &str) -> String {
+        format!("Wakuwaku mail {id}")
+    }
+
+    pub fn write(id: &str, password: &str) -> Result<(), String> {
+        write_named(&target(id), password)
+    }
+
+    pub fn read(id: &str) -> Option<String> {
+        read_named(&target(id))
+    }
+
+    pub fn delete(id: &str) {
+        delete_named(&target(id))
+    }
+
+    // One by its whole name there (LibreHardwareMonitor's, lhm.rs).
+    pub fn write_named(name: &str, password: &str) -> Result<(), String> {
+        set_generic_password(name, ACCOUNT, password.as_bytes()).map_err(|e| e.to_string())
+    }
+
+    pub fn read_named(name: &str) -> Option<String> {
+        let bytes = get_generic_password(name, ACCOUNT).ok()?;
+        String::from_utf8(bytes).ok()
+    }
+
+    pub fn delete_named(name: &str) {
+        let _ = delete_generic_password(name, ACCOUNT);
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) mod secret {
     pub fn write(_id: &str, _password: &str) -> Result<(), String> {
         Err("not on this system".into())

@@ -705,14 +705,6 @@ mod imp {
             return Some(f());
         }
 
-        #[link(name = "System")]
-        extern "C" {
-            // dispatch_get_main_queue() is a macro for the main queue's
-            // struct itself (_dispatch_main_q in libSystem).
-            static _dispatch_main_q: u8;
-            fn dispatch_sync(queue: *mut c_void, block: *mut c_void);
-        }
-
         // SAFETY: pthread_main_np answers whether this is the main thread.
         if unsafe { libc::pthread_main_np() } != 0 {
             return Some(f());
@@ -728,8 +720,7 @@ mod imp {
         });
         // SAFETY: our own block, run on the main queue before dispatch_sync returns.
         unsafe {
-            let main = &_dispatch_main_q as *const u8 as *mut c_void;
-            dispatch_sync(main, &*block as *const _ as *mut c_void);
+            crate::main_wait::dispatch_main_sync(&*block as *const _ as *mut c_void);
         }
         let got = slot.lock().unwrap().take();
         got

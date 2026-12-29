@@ -318,7 +318,8 @@ Mac 上（Apple Silicon，Xcode 命令行工具，Rust 稳定版）：
 ```bash
 scripts/build-mac.sh debug      # src-tauri/target/debug/bundle/macos/Wakuwaku.app
 scripts/build-mac.sh release    # 同上，release 版（lto，较慢）
-scripts/build-mac.sh release --without-mail  # 可选，单独放在 bundle/macos-no-mail/
+scripts/build-mac.sh release --without-mail  # 单独放在 bundle/macos-no-mail/
+scripts/build-mac.sh --without-mail          # 同样关闭邮件，默认构建调试版。macOS CI 还会验证应用包和本地签名
 open src-tauri/target/release/bundle/macos/Wakuwaku.app
 ```
 

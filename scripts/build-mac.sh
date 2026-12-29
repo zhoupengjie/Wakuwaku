@@ -4,22 +4,27 @@
 #
 #   scripts/build-mac.sh [debug|release] [--without-mail]
 #
-# The app lands in src-tauri/target/<profile>/bundle/macos/Wakuwaku.app.
+# The app lands in src-tauri/target/<profile>/bundle/macos/Wakuwaku.app,
+# or under bundle/macos-no-mail for her optional build.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-PROFILE="${1:-debug}"
+PROFILE=debug
+case "${1:-}" in
+  debug|release) PROFILE=$1; shift ;;
+esac
 BUILD=(--locked -p wakuwaku)
 BUNDLE=macos
-case "${2:-}" in
-  "") ;;
-  --without-mail)
-    BUILD+=(--no-default-features --features custom-protocol)
-    BUNDLE=macos-no-mail
-    ;;
-  *) echo "usage: $0 [debug|release] [--without-mail]" >&2; exit 2 ;;
-esac
+if [ "${1:-}" = "--without-mail" ]; then
+  BUILD+=(--no-default-features --features custom-protocol)
+  BUNDLE=macos-no-mail
+  shift
+fi
+if [ "$#" -ne 0 ]; then
+  echo "usage: $0 [debug|release] [--without-mail]" >&2
+  exit 2
+fi
 
 export PATH="$HOME/.cargo/bin:$PATH"
 

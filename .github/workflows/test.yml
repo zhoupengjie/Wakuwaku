@@ -85,4 +85,12 @@ jobs:
           workspaces: src-tauri
       - run: node ../scripts/check-workspace.mjs
       - run: cargo test --workspace --locked
-      - run: cargo check --locked -p wakuwaku --no-default-features --features custom-protocol
+      # Exercise the flag without a profile, its separate bundle and her
+      # local signature. This also builds the desktop with mail turned off.
+      - name: Build and verify her app without mail
+        run: |
+          ../scripts/build-mac.sh --without-mail
+          app=target/debug/bundle/macos-no-mail/Wakuwaku.app
+          test -x "$app/Contents/MacOS/wakuwaku"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --deep --strict "$app"

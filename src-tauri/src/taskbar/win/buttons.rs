@@ -639,7 +639,7 @@ pub fn window(what: &str, hwnd: isize) -> bool {
 pub fn windows(hwnds: Vec<isize>) -> bool {
     std::thread::spawn(move || {
         let closed = close_flyout();
-        tasks::press_all(&hwnds, !closed);
+        tasks::press_all(&hwnds, !closed, crate::taskbar::note);
         wake_tasks();
     });
     true
@@ -651,7 +651,7 @@ pub fn windows(hwnds: Vec<isize>) -> bool {
 // own, off the main one), so the page hears when it has gone.
 pub fn window_menu(hwnds: Vec<isize>, lang: &'static str) -> bool {
     let words = ["taskbar.restoreAll", "taskbar.minimizeAll", "taskbar.closeAll"].map(|k| crate::i18n::t(lang, k));
-    let shown = tasks::window_menu(&hwnds, [&words[0], &words[1], &words[2]]);
+    let shown = tasks::window_menu(&hwnds, [&words[0], &words[1], &words[2]], crate::taskbar::note);
     let what = match &shown {
         Some((front, picked)) => format!("in front {front}, picked {picked:#x}"),
         None => "none to show".into(),

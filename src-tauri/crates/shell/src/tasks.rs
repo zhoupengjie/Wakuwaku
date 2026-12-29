@@ -554,7 +554,7 @@ mod imp {
                 return true;
             }
         }
-        crate::agents::jump::bring_window(hwnd)
+        waku_platform::jump::bring_window(hwnd)
     }
 
     const SWP_NOSIZE: u32 = 0x1;
@@ -629,8 +629,6 @@ mod imp {
     pub fn raise_top(hwnd: isize) {
         // SAFETY: a window handle and flags; nothing is pointed to.
         unsafe { SetWindowPos(hwnd as Hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
-        // The live pictures' windows over it again (taskbar/win/thumbs.rs thumbs_on_top).
-        crate::taskbar::thumbs_on_top();
     }
 
     // The desktop's window (Progman, or a WorkerW behind its icons).
@@ -695,7 +693,7 @@ mod imp {
     // to the front (restored if minimized), the one on top of them on top
     // still; all minimized when one of them is the one in front, as a
     // single window's button does.
-    pub fn press_all(hwnds: &[isize], may_minimize: bool) -> bool {
+    pub fn press_all(hwnds: &[isize], may_minimize: bool, log: fn(&str)) -> bool {
         let windows = in_stack(hwnds);
         let Some(&top) = windows.first() else { return false };
         // SAFETY: plain calls and posted messages about windows; a stale
@@ -722,7 +720,7 @@ mod imp {
         // coming to the front does (it may lay its own windows then): laid
         // too soon, the others stayed behind (2026-10-10). Looked at after,
         // and laid again once should they not lie there.
-        let brought = crate::agents::jump::bring_window(top);
+        let brought = waku_platform::jump::bring_window(top);
         // SAFETY: plain queries.
         let front = || unsafe { GetForegroundWindow() } as isize;
         let asked = std::time::Instant::now();
@@ -766,7 +764,7 @@ mod imp {
             again.map_or(String::new(), |a| format!(", again {a:?}")),
             laid()
         );
-        crate::taskbar::note(&note);
+        log(&note);
         brought
     }
 
@@ -876,7 +874,7 @@ mod imp {
     // put in front for it (a menu not in front never closes at a press
     // elsewhere). None when there was none to show; else whether ours came
     // to the front, and what was picked (0: nothing).
-    pub fn window_menu(hwnds: &[isize], words: [&str; 3]) -> Option<(bool, usize)> {
+    pub fn window_menu(hwnds: &[isize], words: [&str; 3], log: fn(&str)) -> Option<(bool, usize)> {
         let hwnds: Vec<isize> = hwnds.iter().copied().filter(|&h| alive(h)).collect();
         let &first = hwnds.first()?;
         let one = hwnds.len() == 1;
@@ -925,7 +923,7 @@ mod imp {
                 // As a press on the button did (press_all): the minimized
                 // ones back, and all of them to the front as they lay.
                 (false, ALL_RESTORE) => {
-                    press_all(&hwnds, false);
+                    press_all(&hwnds, false, log);
                 }
                 (false, ALL_MINIMIZE) => {
                     minimize_all(&hwnds);
@@ -951,7 +949,7 @@ mod imp {
         // SAFETY: a plain query.
         let down = unsafe { IsIconic(h) } != 0;
         if cmd != SC_MINIMIZE && cmd != SC_CLOSE {
-            crate::agents::jump::bring_window(hwnd);
+            waku_platform::jump::bring_window(hwnd);
             if cmd == SC_RESTORE && down {
                 return;
             }
@@ -1487,7 +1485,7 @@ mod imp {
         // left over to crash on as the objects are let go of.
         #[test]
         fn the_wifi_bars_as_windows_has_them() {
-            let _com = crate::audio::Com::new();
+            let _com = waku_platform::audio::Com::new();
             let bars = wifi_bars();
             println!("wifi bars here: {bars:?} (net: {})", net());
             assert!(bars.is_none_or(|b| b <= 5));
@@ -1691,7 +1689,7 @@ mod imp {
     pub fn launch_as_admin_with(_path: &str, _params: &str) -> isize {
         0
     }
-    pub fn window_menu(_hwnds: &[isize], _words: [&str; 3]) -> Option<(bool, usize)> {
+    pub fn window_menu(_hwnds: &[isize], _words: [&str; 3], _log: fn(&str)) -> Option<(bool, usize)> {
         None
     }
     pub fn launch_with(_path: &str, _params: &str) -> bool {
@@ -1710,7 +1708,7 @@ mod imp {
     pub fn alive(_hwnd: isize) -> bool {
         false
     }
-    pub fn press_all(_hwnds: &[isize], _may_minimize: bool) -> bool {
+    pub fn press_all(_hwnds: &[isize], _may_minimize: bool, _log: fn(&str)) -> bool {
         false
     }
     pub fn press(_hwnd: isize) -> bool {

@@ -214,7 +214,7 @@ mod imp {
             GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
             let m = &info.monitor;
             // Its class says which program it is: the person's (crash.rs private).
-            format!("{} ({file}) exstyle {ex:#x} on ({}, {}, {}, {})", crate::crash::private(&class), m.left, m.top, m.right - m.left, m.bottom - m.top)
+            format!("{} ({file}) exstyle {ex:#x} on ({}, {}, {}, {})", waku_foundation::private(&class), m.left, m.top, m.right - m.left, m.bottom - m.top)
         }
     }
 

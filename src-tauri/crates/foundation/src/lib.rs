@@ -37,3 +37,9 @@ pub fn newer(theirs: &str, ours: &str) -> bool {
     }
     !a_pre && b_pre
 }
+
+// Something of the person's in a log line (a program's name, say): ‹it›,
+// kept in her log, taken out of a report whatever it is (redact.rs).
+pub fn private(text: &str) -> String {
+    format!("‹{}›", text.replace(['‹', '›'], ""))
+}

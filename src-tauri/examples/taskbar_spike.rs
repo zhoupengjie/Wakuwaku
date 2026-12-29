@@ -17,28 +17,11 @@
 //   taskbar_spike --quit     the bar closed, as its last button does
 //   taskbar_spike --restore  give the taskbar back (after a crash)
 //
-// Uses src/appbar.rs and src/shell.rs as the pet will.
-use waku_platform::{appbar, detach};
-#[path = "../src/shell.rs"]
-#[allow(dead_code)]
-mod shell;
-// What shell.rs asks of the pet's data.rs: the exe its guard is started
-// from (the pet's may have been renamed as it ran; this one is not).
-mod data {
-    pub fn exe() -> std::io::Result<std::path::PathBuf> {
-        std::env::current_exe()
-    }
-}
-// The tray as the pet has it; what only the pet uses of it (the icons only
-// Explorer's tray holds, Windows' placement of them) left unused here.
-// Its locks are lock.rs Locks.
-use waku_foundation::lock;
-// Windows' calls its parts share are win32.rs's.
+// The same app bar, guard and tray her desktop uses.
 #[cfg(windows)]
-use waku_platform::win32;
-#[path = "../src/systray/mod.rs"]
-#[allow(dead_code)]
-mod systray;
+use waku_platform::appbar;
+#[cfg(windows)]
+use waku_shell::{shell, systray};
 
 #[cfg(windows)]
 fn main() {

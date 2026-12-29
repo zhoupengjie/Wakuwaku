@@ -561,3 +561,13 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 }
+
+// This program, as her hook or login task starts it.
+pub fn launch_command() -> String {
+    exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+// A path as Windows compares them: one slash, any case.
+pub fn same_path(p: &str) -> String {
+    if cfg!(windows) { p.replace('\\', "/").to_lowercase() } else { p.to_string() }
+}

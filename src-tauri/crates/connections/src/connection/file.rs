@@ -88,15 +88,7 @@ pub(super) fn write_back(file: &Path, value: &Value) -> Result<(), String> {
     written
 }
 
-// This program, as the hook command starts it.
-pub fn launch_command() -> String {
-    crate::data::exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-// A path as Windows compares them: one slash, any case.
-pub fn same_path(p: &str) -> String {
-    if cfg!(windows) { p.replace('\\', "/").to_lowercase() } else { p.to_string() }
-}
+pub use crate::data::{launch_command, same_path};
 
 #[cfg(test)]
 mod tests {

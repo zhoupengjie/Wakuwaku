@@ -720,7 +720,7 @@ mod imp {
         });
         // SAFETY: our own block, run on the main queue before dispatch_sync returns.
         unsafe {
-            crate::main_wait::dispatch_main_sync(&*block as *const _ as *mut c_void);
+            crate::main_queue::dispatch_main_sync(&*block as *const _ as *mut c_void);
         }
         let got = slot.lock().unwrap().take();
         got
@@ -800,7 +800,6 @@ mod imp {
         use core_foundation::dictionary::CFDictionary;
         use core_foundation::number::CFNumber;
         use core_foundation::string::CFString;
-        use objc2::runtime::AnyObject;
 
         if options.is_null() {
             return "fill".to_string();
@@ -915,7 +914,7 @@ mod imp {
                     }
                     touched += 1;
                     let err: *mut AnyObject = std::ptr::null_mut();
-                    let ok: bool = msg_send![ws, setDesktopImageURL: url.as_concrete_TypeRef() as *mut AnyObject forScreen: screen options: opts error: err];
+                    let ok: bool = msg_send![ws, setDesktopImageURL: url.as_concrete_TypeRef() as *mut AnyObject, forScreen: screen, options: opts, error: err];
                     all &= ok;
                 }
                 let ok = touched > 0 && all;

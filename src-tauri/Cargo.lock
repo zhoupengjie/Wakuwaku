@@ -4429,6 +4429,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-shell"
+version = "0.4.5"
+dependencies = [
+ "block2",
+ "core-foundation",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "serde_json",
+ "waku-foundation",
+ "waku-platform",
+ "waku-settings",
+ "windows-core",
+ "winreg",
+]
+
+[[package]]
 name = "waku-widgets"
 version = "0.4.5"
 dependencies = [
@@ -4470,6 +4487,7 @@ dependencies = [
  "waku-plugins",
  "waku-runtime",
  "waku-settings",
+ "waku-shell",
  "waku-widgets",
  "webview2-com",
  "windows",

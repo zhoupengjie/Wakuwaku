@@ -134,11 +134,7 @@ fn write_tail(tail: &mut Option<(fs::File, u64)>, data: &Path, whole: &str) {
     }
 }
 
-// Something of the person's in a log line (a program's name, say): ‹it›,
-// kept in her log, taken out of a report whatever it is (redact.rs).
-pub fn private(text: &str) -> String {
-    format!("‹{}›", text.replace(['‹', '›'], ""))
-}
+pub use waku_foundation::private;
 
 fn log_line(text: &str) -> String {
     format!("{} [tauri] {text}", crate::now_ms())

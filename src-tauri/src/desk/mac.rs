@@ -56,7 +56,7 @@ fn on_main(f: impl FnOnce() + 'static) {
     });
     // SAFETY: our own block, run on the main queue before dispatch_sync returns.
     unsafe {
-        crate::main_wait::dispatch_main_sync(&*block as *const _ as *mut c_void);
+        waku_shell::main_queue::dispatch_main_sync(&*block as *const _ as *mut c_void);
     }
 }
 

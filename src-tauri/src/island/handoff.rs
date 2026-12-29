@@ -87,7 +87,7 @@ pub(super) fn handoff_cover(sh: &Arc<Shared>) -> bool {
     let _ = win.show();
     let shown = std::time::Instant::now();
     // Over Windows' own, which is kept on top too.
-    crate::tasks::raise_top(hwnd);
+    super::raise_top(hwnd);
     let pictured = picture.is_some();
     // Its window's size (physical) too: the page lays the picture only once
     // its own size has come to that (a window made bigger reaches the page
@@ -129,7 +129,7 @@ pub fn handoff_out(sh: &Shared) {
     let bare = handoff_wait("bare", 500);
     taskbar::handing_back();
     crate::shell::show_bars();
-    crate::tasks::raise_top(hwnd(sh));
+    super::raise_top(hwnd(sh));
     let done = bare && handoff_wait("done", 1500);
     sh.log(&format!("handoff: out, {}, {}", if bare { "bare" } else { "no answer in 500 ms" }, if done { "done" } else { "not waited for" }));
 }

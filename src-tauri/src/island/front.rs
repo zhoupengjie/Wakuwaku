@@ -84,7 +84,7 @@ pub fn show_asks(sh: &Arc<Shared>) {
     // (Not while the settings, locked, are let go under other windows.)
     let hwnd = hwnd(sh);
     if hwnd != 0 && TOPMOST.load(Ordering::SeqCst) {
-        crate::tasks::raise_top(hwnd);
+        super::raise_top(hwnd);
     }
     let _ = sh.app.emit_to("island", "island:look-here", json!({}));
 }
@@ -113,7 +113,7 @@ pub fn raise(sh: &Arc<Shared>) {
     let own = sh.own_windows();
     let Some((class, on_top, _)) = crate::tasks::cover(hwnd, &own) else { return };
     let mine = crate::tasks::is_topmost(hwnd);
-    crate::tasks::raise_top(hwnd);
+    super::raise_top(hwnd);
     sh.log(&format!(
         "island: opened under another window ({class}, {}; hers {}): raised over it",
         if on_top { "kept on top" } else { "not kept on top" },
@@ -155,7 +155,7 @@ pub fn uncover(sh: &Shared) {
         UNDER_TASKBAR.store(false, Ordering::SeqCst);
         return;
     };
-    crate::tasks::raise_top(hwnd);
+    super::raise_top(hwnd);
     if !UNDER_TASKBAR.swap(true, Ordering::SeqCst) {
         sh.log(&format!("island: under the taskbar ({class}): raised over it"));
     }
@@ -202,7 +202,7 @@ pub fn keep_on_top(sh: &Arc<Shared>) {
             let hwnd = hwnd(&sh);
             let own = sh.own_windows();
             if hwnd != 0 && crate::tasks::covered(hwnd, &own) {
-                crate::tasks::raise_top(hwnd);
+                super::raise_top(hwnd);
             }
             std::thread::sleep(std::time::Duration::from_millis(700));
         }

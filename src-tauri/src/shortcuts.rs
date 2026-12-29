@@ -526,16 +526,11 @@ pub fn start(sh: &Arc<Shared>) {
     let _ = sh;
 }
 
-pub fn update(sh: &Arc<Shared>) {
+pub fn update(_sh: &Arc<Shared>) {
     #[cfg(windows)]
     win::notify_reload();
     #[cfg(target_os = "macos")]
-    {
-        let _ = sh;
-        mac::reload();
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let _ = sh;
+    mac::reload();
 }
 
 // The settings recording a shortcut (on), or done with it (off).

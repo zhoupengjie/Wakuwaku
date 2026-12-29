@@ -490,6 +490,7 @@ mod imp {
     fn cpu_id() -> (Vendor, u32, u32) {
         // SAFETY: CPUID is available on every x86-64 CPU she runs on.
         #[cfg(target_arch = "x86_64")]
+        #[allow(unused_unsafe)] // Older Rust releases require unsafe here.
         unsafe {
             use std::arch::x86_64::__cpuid;
             let zero = __cpuid(0);

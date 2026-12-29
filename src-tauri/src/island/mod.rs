@@ -910,3 +910,9 @@ mod strip_tests {
         }
     }
 }
+
+// Keep the live thumbnail windows above her when the island comes forward.
+fn raise_top(hwnd: isize) {
+    crate::tasks::raise_top(hwnd);
+    crate::taskbar::thumbs_on_top();
+}

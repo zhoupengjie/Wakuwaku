@@ -1,0 +1,26 @@
+[package]
+name = "waku-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-foundation = { path = "../foundation" }
+waku-settings = { path = "../settings" }
+waku-platform = { path = "../platform" }
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+windows-core.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+block2.workspace = true
+libc.workspace = true
+
+[dev-dependencies]
+waku-platform = { path = "../platform", features = ["test-support"] }

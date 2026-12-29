@@ -1,62 +1,105 @@
-[package]
-name = "wakuwaku"
+[workspace]
+members = ["crates/*"]
+exclude = ["vendor/tiny_http"]
+resolver = "2"
+
+[workspace.package]
 version = "0.4.5"
 edition = "2021"
 license = "MIT"
+
+[workspace.dependencies]
+agent-core = { git = "https://github.com/zhoupengjie/agent-hub", tag = "v0.2.7" }
+agent-hub = { git = "https://github.com/zhoupengjie/agent-hub", tag = "v0.2.7" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sys-locale = "0.3"
+ureq = { version = "3.4.2", features = ["json"] }
+sha2 = "0.10"
+base64 = "0.22"
+flate2 = "1"
+crc32fast = "1"
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+winreg = "0.56.0"
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility", "Media_Control", "Foundation", "Foundation_Collections"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSString"] }
+block2 = "0.6"
+security-framework = "3"
+core-foundation = "0.10"
+libc = "0.2"
+png = "0.17"
+native-tls = "0.2"
+mail-parser = { version = "0.11", features = ["full_encoding"] }
+mail-builder = { version = "1", default-features = false }
+io-imap = { version = "=0.7.1", default-features = false, features = ["client"] }
+nom = { version = "7", default-features = false, features = ["alloc"] }
+url = "2"
+
+[package]
+name = "wakuwaku"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 authors = ["Pengjie Zhou"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+waku-i18n = { path = "crates/i18n" }
+waku-foundation = { path = "crates/foundation" }
 # The agents' side of things, in a repository of their own
 # (github.com/zhoupengjie/agent-hub), by tag: agent-core, what an agent's
 # session is doing, read from its events and the files it leaves, with
 # nothing of how she shows it; agent-hub, those sessions told to other apps
 # on this machine (/v1). Changing them: docs/DEVELOPMENT.md (their checkout
 # beside this one, patched in for a build of hers meanwhile).
-agent-core = { git = "https://github.com/zhoupengjie/agent-hub", tag = "v0.2.7" }
-agent-hub = { git = "https://github.com/zhoupengjie/agent-hub", tag = "v0.2.7" }
+agent-core.workspace = true
+agent-hub.workspace = true
 # macos-private-api: her windows see-through on macOS (tauri.conf.json
 # macOSPrivateApi); nothing elsewhere.
 tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset", "macos-private-api"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde.workspace = true
+serde_json.workspace = true
+sys-locale.workspace = true
 # Her local HTTP port (server.rs): tiny_http 0.12.0 as patched in
 # vendor/tiny_http (below), which drops a connection it cannot take where
 # 0.12.0 panicked and so ended her.
 tiny_http = "0.12"
-sys-locale = "0.3"
-ureq = { version = "3.4.2", features = ["json"] }
+ureq.workspace = true
 # Mail (mail.rs): IMAP over the system's TLS, spoken by io-imap (the library
 # under himalaya; pinned, as it is young and changes often), and letters read.
-native-tls = "0.2"
-mail-parser = { version = "0.11", features = ["full_encoding"] }
+native-tls.workspace = true
+mail-parser.workspace = true
 # Letters written (mail/send.rs): the MIME of a letter, its headers encoded.
-mail-builder = { version = "1", default-features = false }
-io-imap = { version = "=0.7.1", default-features = false, features = ["client"] }
+mail-builder.workspace = true
+io-imap.workspace = true
 # io-imap's parser (imap-codec) needs nom with alloc, which io-imap alone does
 # not turn on.
-nom = { version = "7", default-features = false, features = ["alloc"] }
+nom.workspace = true
 # The taskbar's tray icons, drawn into PNGs for its page (taskbar.rs); both
 # already in the tree, under Tauri.
-png = "0.17"
-base64 = "0.22"
+png.workspace = true
+base64.workspace = true
 # The SHA-256 of an update downloaded (updates.rs); already in the tree, under Tauri.
-sha2 = "0.10"
+sha2.workspace = true
 # LibreHardwareMonitor's zip unpacked (lhm_setup.rs): its entries inflated
 # and their CRC checked; both already in the tree and linked, under ureq
 # (its gzip).
-flate2 = "1"
-crc32fast = "1"
+flate2.workspace = true
+crc32fast.workspace = true
 # Tauri's async runtime made with fewer threads (main.rs); already in the tree, under Tauri.
 tokio = { version = "1", features = ["rt-multi-thread"] }
 # DeepSeek Harness's session logs, Zstandard frames, read for today's tokens
 # (tokens.rs); agent-core reads them with the same, so already in the tree.
 # Her tests write them too (events_dsh.rs).
-ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+ruzstd.workspace = true
 
 [dev-dependencies]
+# A dependency is not built with cfg(test) when its caller is tested.
+waku-foundation = { path = "crates/foundation", features = ["strict-locks"] }
 # Her tests make a connection's split fail (server.rs); her builds never have it.
 tiny_http = { version = "0.12", features = ["test-failed-split"] }
 
@@ -80,35 +123,35 @@ strip = true
 
 [target."cfg(windows)".dependencies]
 tauri-winrt-notification = "0.8.1"
-winreg = "0.56.0"
+winreg.workspace = true
 # WebView2's ProcessFailed: her pages' renderer gone (crash/win.rs); both
 # already in the tree, under Tauri.
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core.workspace = true
 # UI Automation (embed.rs): where Windows' own taskbar's buttons lie, for
 # her capsule to sit in a free stretch of it, with COM (Win32_System_Com)
 # on; and what is playing, with its play, pause, next and previous
 # (plugins/media.rs): Windows' media sessions (Windows.Media.Control, the
 # volume flyout's). All already in the tree, under Tauri, these features
 # and namespaces added to it.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility", "Media_Control", "Foundation", "Foundation_Collections"] }
+windows.workspace = true
 
 [target."cfg(target_os = \"macos\")".dependencies]
 # The island over the menu bar, round the notch (notch.rs): the window's level
 # and the screen's notch; both already in the tree, under Tauri.
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSGeometry", "NSString"] }
+objc2.workspace = true
+objc2-foundation.workspace = true
 # Notification permission and delivery (notify.rs) hand UIKit-style completion
 # blocks to UserNotifications; already in the tree, under Tauri.
-block2 = "0.6"
+block2.workspace = true
 # Mail passwords in the Keychain (mail.rs secret); already in the tree, under
 # native-tls.
-security-framework = "3"
+security-framework.workspace = true
 # IOKit's power sources' dictionaries (widgets.rs sys::power); already in the
 # tree, under Tauri.
-core-foundation = "0.10"
+core-foundation.workspace = true
 
 [target."cfg(unix)".dependencies]
 # The local time off Windows (widgets.rs local_now: localtime_r); already in
 # the tree, under Tauri.
-libc = "0.2"
+libc.workspace = true

@@ -60,12 +60,15 @@ src/                      页面的源码：TypeScript、HTML、CSS（见「页�
     flow.ts               流光提醒：哪种事件怎么提醒（展开、流光、只留小点），光环的转法和明暗（时间和角度），连着来时怎么接，每种事件的颜色；不碰页面，测试直接调
     style.css, settings.css
   shared/config.ts        页面拿到的设置（Config）：config.rs 声明的每个键（那一段由 config.rs 的测试写出，`CONFIG_TS_BLESS=1 cargo test config`；test/config.test.ts 也对照），加上只有页面用的几个；只有类型
-  shared/i18n.ts          中英文，唯一写词的地方：页面直接用；程序自己说的那些（托盘菜单、通知、对话框）由 src-tauri/build.rs 在编译时读出来给 i18n.rs，只取程序代码里点名的 key
-src-tauri/
+  shared/i18n.ts          中英文，唯一写词的地方：页面直接用；程序自己说的那些（托盘菜单、通知、对话框）由 src-tauri/crates/i18n/build.rs 在编译时读出来给 i18n，只取程序代码里点名的 key
+src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwaku
+  crates/
+    foundation/           线程、毫秒时钟和全局锁顺序，测试以 strict-locks 检查跨 crate 调用
+      src/lock.rs         她所有的锁（Lock，读写锁是 RwLock）：Shared 的和各模块的静态锁都是，各有一个唯一的名字（测试从源码里查重）。用法和 Mutex 一样（lock().unwrap()），Condvar 在 Guard 上等（wait_while、wait_timeout_while）。调试版和测试里每个线程记着自己拿着哪几把，同一线程拿着一把又去拿另一把时，测试里直接 panic，调试版在日志里写一行 `lock: X taken at 文件:行 while Y is held (taken at 文件:行)`（同一对地方只写一次），不让她挂掉；发布版什么都不记。确实要嵌套的按等级（rank）只从低往高拿：OUTER（整件事外面的那把：装插件、改邮件账户、读市场、插件发卡片；不在主线程拿）、PLAIN（普通的，两把不同时拿）、LEAF（在别的锁里面拿、里面什么都不拿：日志）。none_held：等主线程之前一把（OUTER 以外）都不许拿着
+    i18n/                 中英文词条和提取这些词条的 build.rs
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
-    shared.rs             各部分共享的 Shared（设置、会话的心情、各窗口的状态、等着的确认、插件、邮件，各有一把锁）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有 now_ms、spawn_named、她在哪（set_display、set_out、absorb、come_home）
-    lock.rs               她所有的锁（Lock，读写锁是 RwLock）：Shared 的和各模块的静态锁都是，各有一个唯一的名字（测试从源码里查重）。用法和 Mutex 一样（lock().unwrap()），Condvar 在 Guard 上等（wait_while、wait_timeout_while）。调试版和测试里每个线程记着自己拿着哪几把，同一线程拿着一把又去拿另一把时，测试里直接 panic，调试版在日志里写一行 `lock: X taken at 文件:行 while Y is held (taken at 文件:行)`（同一对地方只写一次），不让她挂掉；发布版什么都不记。确实要嵌套的按等级（rank）只从低往高拿：OUTER（整件事外面的那把：装插件、改邮件账户、读市场、插件发卡片；不在主线程拿）、PLAIN（普通的，两把不同时拿）、LEAF（在别的锁里面拿、里面什么都不拿：日志）。none_held：等主线程之前一把（OUTER 以外）都不许拿着
+    shared.rs             各部分共享的 Shared（设置、会话的心情、各窗口的状态、等着的确认、插件、邮件，各有一把锁）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
     main_wait.rs          要等主线程回复的调用都从这里过：Tauri 的窗口 getter（hwnd、outer_position、outer_size、scale_factor、显示器、光标），建窗口、建菜单、弹菜单之前也先 check；不在主线程上时先问 lock.rs 的 none_held
     agents/               agent 这一侧（2026-11-14 起收在一个文件夹里；mod.rs 只是它们的清单）：她怎么连上每家、它们的事件怎么到她这里、她怎么说。它们基本自成一体（往外只用 tasks.rs 找窗口的应用），别的模块主要从 jump、connection、state 进来：
       connection/         每家 agent 一个文件，装、移除、看状态：claude.rs（插件、settings.json 里的 hooks）、codex.rs（hooks.json、信任）、agy.rs（hooks.json）、opencode.rs（插件文件）、omp.rs（扩展）、zcode.rs（config.json）、dsh.rs（插件和补丁文件，插件有没有被加载；DSH 自己的 hook 桥）、reasonix.rs（全局 settings.json）；file.rs 是它们共用的读写和备份，versions.rs 是各 agent 文件里写着的版本，mod.rs 是它们共有的（连上没有、写失败的原因）
@@ -202,8 +205,8 @@ art/                      美术和调查资料，只在本地（只有 art/READ
 ```bash
 cd src-tauri
 cargo run                 # 调试版：有控制台窗口
-cargo build --release     # target/release/wakuwaku.exe：单个文件，约 5 MB，没有控制台
-cargo test                # Rust 单元测试（含重放测试；agent-core、agent-hub 的测试在它们自己的仓库里跑）
+cargo build --release     # target/release/wakuwaku.exe：单个文件，约 13 MB，没有控制台
+cargo test --workspace    # Rust 单元测试（含重放测试；agent-core、agent-hub 的测试在它们自己的仓库里跑）
 cd .. && node --test "test/*.test.ts"   # 页面的单元测试（Node 22.18 起）
 npm ci && npm run typecheck               # 页面和测试的类型（TypeScript，见「页面的模块和类型」）
 pwsh scripts/build-release.ps1 [-Out <文件夹>]   # 发布用的 exe：wakuwaku-v<版本>-windows-x64.exe，不带本机路径
@@ -221,7 +224,7 @@ open src-tauri/target/release/bundle/macos/Wakuwaku.app
 
 脚本把二进制、`icons/icon.icns` 和 `Info.plist` 装进 `Wakuwaku.app`，再 ad-hoc 签名（`codesign -s -`）：通知、辅助功能、屏幕录制这些权限按这个身份记，换构建或挪动位置后 macOS 可能再问一次。数据在 `~/Library/Application Support/Wakuwaku`（从源码树运行时仍用项目的 `data/`）。
 
-**CI**（`.github/workflows/test.yml`，2026-11-11 起）：推到 `main`、`dev`，打 `v*` 标签，以及每个 pull request，GitHub Actions 在 `windows-latest` 上跑上面两样测试：`cargo test --locked`（Cargo.lock 和 Cargo.toml 对不上就失败；`rustup update stable` 先换成最新的稳定版；依赖和 `target` 用 Swatinem/rust-cache 按 Cargo.lock 缓存），和 Node 24 的 `npm ci`、`npm run typecheck`、`node --test "test/*.test.ts"`；Rust 那一项也装 Node 24（build.rs 要）。同一个分支或 PR 又推了新的，之前那次还没跑完就取消。检出时换行是 runner 上 Git 的默认（`core.autocrlf=true`，和开发机一样），所以 `.gitattributes` 里要求 LF 的文件照样是 LF。通过 SSH 跑 `cargo test` 时有两个测试必然失败，它们要交互式登录：`logon::tests::this_sessions_logon_reads`（这次登录的时间）和 `mail::tests::a_password_is_kept_and_forgotten`（凭据管理器）；不是回归。整套测试一起跑时，别的测试正在加载模块，`crash::tests::a_held_threads_stack_is_read` 曾经约六次挂一次（`SymInitializeW` 列模块时列表变了，`STATUS_INFO_LENGTH_MISMATCH`），现在 `crash/win.rs` 的 `stack_of` 会重试；之后再有偶尔才挂的测试，先找出它为什么挂，别靠 CI 重跑。
+**CI**（`.github/workflows/test.yml`，2026-11-11 起）：推到 `main`、`dev`，打 `v*` 标签，以及每个 pull request，GitHub Actions 在 `windows-latest` 上跑上面两样测试：`cargo test --workspace --locked`（Cargo.lock 和 Cargo.toml 对不上就失败；`rustup update stable` 先换成最新的稳定版；依赖和 `target` 用 Swatinem/rust-cache 按 Cargo.lock 缓存），和 Node 24 的 `npm ci`、`npm run typecheck`、`node --test "test/*.test.ts"`；Rust 那一项也装 Node 24（build.rs 要）。同一个分支或 PR 又推了新的，之前那次还没跑完就取消。检出时换行是 runner 上 Git 的默认（`core.autocrlf=true`，和开发机一样），所以 `.gitattributes` 里要求 LF 的文件照样是 LF。通过 SSH 跑 `cargo test` 时有两个测试必然失败，它们要交互式登录：`logon::tests::this_sessions_logon_reads`（这次登录的时间）和 `mail::tests::a_password_is_kept_and_forgotten`（凭据管理器）；不是回归。整套测试一起跑时，别的测试正在加载模块，`crash::tests::a_held_threads_stack_is_read` 曾经约六次挂一次（`SymInitializeW` 列模块时列表变了，`STATUS_INFO_LENGTH_MISMATCH`），现在 `crash/win.rs` 的 `stack_of` 会重试；之后再有偶尔才挂的测试，先找出它为什么挂，别靠 CI 重跑。
 
 **发布用的 exe 要用 `scripts/build-release.ps1` 编译**，不要直接用 `cargo build --release`。
 

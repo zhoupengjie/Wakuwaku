@@ -20,9 +20,7 @@
 //                               as given back: the work area set quietly,
 //                               then icons::given_back
 // Its locks are lock.rs Locks.
-#[path = "../src/lock.rs"]
-#[allow(dead_code)]
-mod lock;
+use waku_foundation::lock;
 // Windows' calls its parts share are win32.rs's.
 #[cfg(windows)]
 #[path = "../src/win32.rs"]

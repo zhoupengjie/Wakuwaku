@@ -10,9 +10,7 @@
 //
 // Icons are not drawn here: each says the size it was taken at.
 // Its locks are lock.rs Locks.
-#[path = "../src/lock.rs"]
-#[allow(dead_code)]
-mod lock;
+use waku_foundation::lock;
 // Windows' calls its parts share are win32.rs's.
 #[cfg(windows)]
 #[path = "../src/win32.rs"]

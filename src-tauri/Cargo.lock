@@ -4249,6 +4249,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-foundation"
+version = "0.4.5"
+
+[[package]]
+name = "waku-i18n"
+version = "0.4.5"
+dependencies = [
+ "sys-locale",
+]
+
+[[package]]
 name = "wakuwaku"
 version = "0.4.5"
 dependencies = [
@@ -4280,6 +4291,8 @@ dependencies = [
  "tiny_http",
  "tokio",
  "ureq",
+ "waku-foundation",
+ "waku-i18n",
  "webview2-com",
  "windows",
  "windows-core",

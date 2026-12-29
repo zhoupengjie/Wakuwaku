@@ -35,7 +35,7 @@ const only = (a: Iterable<string>, b: Set<string>) => [...new Set(a)].filter(x =
 
 // --- The Rust side -----------------------------------------------------------
 
-const RUST = files('src-tauri/src', '.rs').map(file => ({ file, text: read(file) }))
+const RUST = [...files('src-tauri/src', '.rs'), ...files('src-tauri/crates', '.rs')].map(file => ({ file, text: read(file) }))
 
 // The commands main.rs hands to Tauri: generate_handler![a::b::name, ...], by their names.
 function registered(): Set<string> {

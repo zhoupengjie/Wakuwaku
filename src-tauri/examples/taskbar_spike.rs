@@ -36,9 +36,7 @@ mod data {
 // The tray as the pet has it; what only the pet uses of it (the icons only
 // Explorer's tray holds, Windows' placement of them) left unused here.
 // Its locks are lock.rs Locks.
-#[path = "../src/lock.rs"]
-#[allow(dead_code)]
-mod lock;
+use waku_foundation::lock;
 // Windows' calls its parts share are win32.rs's.
 #[cfg(windows)]
 #[path = "../src/win32.rs"]

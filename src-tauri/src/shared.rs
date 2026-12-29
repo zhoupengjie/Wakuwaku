@@ -11,7 +11,8 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
+use waku_foundation::{now_ms, spawn_named};
 
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
@@ -29,10 +30,6 @@ const ABSORB_MS: u64 = 380;
 // Her port, unless WAKUWAKU_PORT says another (a test's copy, mostly): the
 // agents' hub's (agent-hub PORT), where its other apps find it.
 pub const DEFAULT_PORT: u16 = agent_hub::PORT;
-
-pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
-}
 
 // Answers a held hook request: Some(output), or None to drop it.
 pub type Responder = Box<dyn FnOnce(Option<Value>) + Send>;
@@ -953,11 +950,6 @@ pub const QUIET_AFTER_MS: u64 = 90_000;
 fn quiet_after_ms() -> u64 {
     static AFTER: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     *AFTER.get_or_init(|| std::env::var("WAKUWAKU_QUIET_AFTER_MS").ok().and_then(|s| s.parse().ok()).unwrap_or(QUIET_AFTER_MS))
-}
-
-// A thread with a name, for whoever looks at her threads' CPU.
-pub fn spawn_named<F: FnOnce() + Send + 'static>(name: &str, f: F) -> std::thread::JoinHandle<()> {
-    std::thread::Builder::new().name(name.to_string()).spawn(f).expect("a thread")
 }
 
 // This process ended at once, whatever its threads are doing.

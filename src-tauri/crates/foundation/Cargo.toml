@@ -1,0 +1,10 @@
+[package]
+name = "waku-foundation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+# Turn lock diagnostics into test failures even across crate boundaries.
+strict-locks = []

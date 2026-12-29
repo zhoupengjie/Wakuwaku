@@ -379,9 +379,10 @@ mod tests {
             }
             names
         }
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
-        walk(&src, &mut files);
+        walk(&src.join("src"), &mut files);
+        walk(&src.join("crates"), &mut files);
         // Here first, so one declared here and in a part is said as the part's.
         files.sort_by_key(|f| (!f.ends_with("win32.rs"), f.clone()));
         let mut seen: std::collections::HashMap<String, String> = std::collections::HashMap::new();

@@ -40,8 +40,8 @@ mod tests {
     #[test]
     fn every_word_the_program_asks_for_is_there() {
         let mut asked = Vec::new();
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut dirs = vec![src];
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut dirs = vec![root.join("src"), root.join("crates")];
         while let Some(dir) = dirs.pop() {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
                 let path = entry.path();
@@ -49,7 +49,7 @@ mod tests {
                     dirs.push(path);
                     continue;
                 }
-                if path.extension().is_none_or(|x| x != "rs") || path.ends_with("i18n.rs") {
+                if path.extension().is_none_or(|x| x != "rs") || path.ends_with("i18n/src/lib.rs") {
                     continue;
                 }
                 let code = std::fs::read_to_string(&path).unwrap();

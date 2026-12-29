@@ -409,7 +409,7 @@ mod held {
     }
 
     fn say(line: &str, at: At, since: At) {
-        if cfg!(test) {
+        if cfg!(any(test, feature = "strict-locks")) {
             panic!("{line}");
         }
         // Once for each two places: a loop would say it at every turn.
@@ -646,7 +646,9 @@ mod tests {
             }
         }
         let mut files = Vec::new();
-        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut files);
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        walk(&root.join("src"), &mut files);
+        walk(&root.join("crates"), &mut files);
         let mut seen: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut twice = Vec::new();
         for f in files {

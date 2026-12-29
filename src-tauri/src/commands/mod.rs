@@ -55,3 +55,6 @@ pub fn jump_to(sh: &Shared, id: &str) -> bool {
 pub async fn widget_act(app: AppHandle, id: String, action: String) -> bool {
     plugins::act(shared(&app).as_ref(), &id, &action)
 }
+
+mod register;
+pub use register::register;

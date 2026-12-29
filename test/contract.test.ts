@@ -37,11 +37,11 @@ const only = (a: Iterable<string>, b: Set<string>) => [...new Set(a)].filter(x =
 
 const RUST = [...files('src-tauri/src', '.rs'), ...files('src-tauri/crates', '.rs')].map(file => ({ file, text: read(file) }))
 
-// The commands main.rs hands to Tauri: generate_handler![a::b::name, ...], by their names.
+// The commands commands/register.rs hands to Tauri: generate_handler![a::b::name, ...], by their names.
 function registered(): Set<string> {
-  const main = read('src-tauri', 'src', 'main.rs')
+  const main = read('src-tauri', 'src', 'commands', 'register.rs')
   const from = main.indexOf('generate_handler![')
-  assert.ok(from > 0, 'main.rs: generate_handler![ found')
+  assert.ok(from > 0, 'commands/register.rs: generate_handler![ found')
   const block = main.slice(from, main.indexOf('])', from))
   return new Set([...block.matchAll(/^\s+((?:[a-z_]+::)*[a-z_]+),/gm)].map(m => m[1].split('::').pop()!))
 }
@@ -121,12 +121,12 @@ test('the readers find what is there', () => {
 test('every command a page asks for is one the Rust side registers', () => {
   const there = registered()
   const lost = [...asked()].filter(([name]) => !there.has(name)).map(([name, file]) => `${name} (${file})`)
-  assert.deepEqual(lost, [], 'asked for by a page, not in main.rs generate_handler!: it would answer false, or nothing')
+  assert.deepEqual(lost, [], 'asked for by a page, not in commands/register.rs generate_handler!: it would answer false, or nothing')
 })
 
 test('every command the Rust side registers is asked for by a page', () => {
   // One no page asks for is dead, or its page's call was renamed away from it.
-  assert.deepEqual(only(registered(), new Set(asked().keys())), [], 'in main.rs generate_handler!, asked for by no page')
+  assert.deepEqual(only(registered(), new Set(asked().keys())), [], 'in commands/register.rs generate_handler!, asked for by no page')
 })
 
 test('every function written as a command is registered, and nothing else is', () => {

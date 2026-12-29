@@ -17,8 +17,9 @@ mod app_asks;
 mod server;
 
 pub use server::serve;
+pub use tiny_http::Server as Listener;
 
-pub fn listen(port: u16) -> Result<tiny_http::Server, Box<dyn std::error::Error + Send + Sync>> {
+pub fn listen(port: u16) -> Result<Listener, Box<dyn std::error::Error + Send + Sync>> {
     tiny_http::Server::http(("127.0.0.1", port))
 }
 

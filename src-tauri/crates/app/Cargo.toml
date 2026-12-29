@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+agent-hub.workspace = true
 waku-runtime = { path = "../runtime" }
 waku-widgets = { path = "../widgets" }
 waku-foundation = { path = "../foundation" }
@@ -24,6 +25,5 @@ waku-mail = { path = "../mail", optional = true }
 mail = ["dep:waku-mail"]
 
 [dev-dependencies]
-agent-hub.workspace = true
 tempfile.workspace = true
 waku-foundation = { path = "../foundation", features = ["strict-locks"] }

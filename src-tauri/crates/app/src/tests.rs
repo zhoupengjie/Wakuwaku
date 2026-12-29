@@ -69,3 +69,27 @@ fn nobody_is_nudged_for_an_off_widget() {
     assert!(!s.is_widget_wanted("tide"));
     assert!(s.nudge("tide", "look", serde_json::Value::Null).is_none());
 }
+
+#[test]
+fn starting_twice_keeps_the_hub_token_in_her_own_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Services::open(dir.path(), config::defaults(), "2026-01-01");
+    let (_, failed) = open();
+    assert!(failed.is_none());
+    let token = dir.path().join("agent-hub/token");
+    let first = std::fs::read(&token).unwrap();
+    assert!(!first.is_empty());
+    assert!(open().1.is_none());
+    assert_eq!(std::fs::read(token).unwrap(), first);
+}
+
+#[test]
+fn she_can_start_when_the_hub_folder_is_unwritable() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("agent-hub");
+    std::fs::write(&file, b"occupied").unwrap();
+    let (services, failed) = Services::open(dir.path(), config::defaults(), "2026-01-01");
+    assert!(failed.is_some());
+    assert_eq!(std::fs::read(file).unwrap(), b"occupied");
+    assert_eq!(services.runtime.config().lang, config::Config::from_map(config::defaults()).lang);
+}

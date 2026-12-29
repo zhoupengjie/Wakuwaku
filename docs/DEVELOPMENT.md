@@ -192,13 +192,16 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/win/apps.rs     按应用 id 向 shell 要应用的名字和图标
       src/embed.rs        探测 Windows 任务栏并嵌入胶囊
   src/
-    main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
+    main.rs               桌面入口，组装各模块
+    launch.rs             先分发守护进程、传感器和 Agent Hook，桌面进程取得独占端口再启动
+    desktop.rs            Tauri 运行时、页面资源、服务启动顺序、首次运行和退出清理
     lhm_setup.rs          监控安装所需的设置变更和对话框窗口句柄
-    shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
+    shared.rs             桌面宿主 Shared 的初始化、窗口状态、服务实例和 Tauri 状态查询
+    shared/               宿主的页面快照（pages）、事件分发（events）、设置副作用（preferences）、窗口与显示器（windows）、全屏与回家（visibility）、静默（idle）、开机启动与退出（lifecycle）
     main_wait.rs          要等主线程回复的调用都从这里过：Tauri 的窗口 getter（hwnd、outer_position、outer_size、scale_factor、显示器、光标），建窗口、建菜单、弹菜单之前也先 check；不在主线程上时先问 lock.rs 的 none_held
     agents/               集中引用会话、连接、原生跳转与 Hook 客户端
     server.rs             HTTP 服务与桌面窗口、调试回调之间的适配
-    commands/             页面能调的命令（main.rs 里注册）：pet.rs 是她的窗口和两个页面共用的（ready、悬停、拖动、走路、菜单、确认的回答、键盘），island.rs 是岛的（展开、编辑任务栏、座位、让开、垫板、把她放出来、和 Windows 任务栏的交接），mod.rs 是别的（跳到会话、插件按钮、/debug/eval 的回答）；设置、副屏的条、桌面小工具、邮件、任务栏、插件的命令在各自的模块里
+    commands/             页面能调的命令（register.rs 集中注册）：pet.rs 是她的窗口和两个页面共用的（ready、悬停、拖动、走路、菜单、确认的回答、键盘），island.rs 是岛的（展开、编辑任务栏、座位、让开、垫板、把她放出来、和 Windows 任务栏的交接），mod.rs 是别的（跳到会话、插件按钮、/debug/eval 的回答）；设置、副屏的条、桌面小工具、邮件、任务栏、插件的命令在各自的模块里
     loops.rs              她隔一会儿看一次的线程：鼠标（pointer）、插件（widgets）、监控（monitor）、全屏（fullscreen）、每半秒的 ticker；鼠标和监控的线程可以提前叫醒（wake_pointer、wake_monitor）
     webview.rs            WebView2 的启动参数（browser_args：在她那块屏的显卡上渲染等）和它放文件的地方
     pet.rs                将宠物交互和动画应用到 Tauri 窗口

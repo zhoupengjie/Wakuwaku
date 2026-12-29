@@ -4301,6 +4301,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-desktop"
+version = "0.4.5"
+dependencies = [
+ "serde_json",
+ "waku-foundation",
+]
+
+[[package]]
 name = "waku-foundation"
 version = "0.4.5"
 
@@ -4478,6 +4486,7 @@ dependencies = [
  "waku-agents",
  "waku-assets",
  "waku-connections",
+ "waku-desktop",
  "waku-foundation",
  "waku-i18n",
  "waku-mail",

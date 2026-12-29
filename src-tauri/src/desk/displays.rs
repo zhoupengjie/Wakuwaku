@@ -75,13 +75,3 @@ pub fn key_for(name: Option<&str>, mon: Mon) -> String {
     let id = name.and_then(imp::device_of).or_else(|| name.map(str::to_string)).unwrap_or_else(|| format!("{}x{}@{},{}", mon.2, mon.3, mon.0, mon.1));
     short_key(&id)
 }
-
-// FNV-1a over the name, 48 bits of it.
-pub fn short_key(id: &str) -> String {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in id.to_ascii_lowercase().bytes() {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0100_0000_01b3);
-    }
-    format!("d{:012x}", h & 0xFFFF_FFFF_FFFF)
-}

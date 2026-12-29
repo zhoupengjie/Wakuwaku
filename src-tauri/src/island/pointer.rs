@@ -109,11 +109,6 @@ pub fn set_room(sh: &Shared, measured: &Value) {
     place(sh);
 }
 
-// A page's devicePixelRatio as it told it, if it is one.
-pub(crate) fn valid_scale(scale: Option<f64>) -> Option<f64> {
-    scale.filter(|v| v.is_finite() && *v >= 0.5 && *v <= 8.0)
-}
-
 // The button is held on her in her home (a pull, or carrying her out).
 // The taskbar's layout being edited, or not any more, and where the window
 // takes the mouse whatever the page says of the pointer (page px): the edit
@@ -139,22 +134,6 @@ pub fn set_editing(sh: &Shared, on: bool, rects: Vec<[f64; 4]>, page_sf: Option<
         sh.log(&format!("island: {}", if solid { "the window takes the mouse over the picker or a panel" } else { "nothing of the picker's open: the mouse as ever" }));
     }
     fit_zoom(sh);
-}
-
-// The page's zoom (its webview's): in the taskbar home, Windows' text size
-// taken back out of its scale, the strip as Windows' own is whatever the text
-// size; 1 elsewhere. The taskbar is laid out at 48 of the page's px, as thick
-// as Windows' (TASKBAR_H, island.ts the same), the strip as thick as Windows
-// gives it (island.ts --strip-h): with the text at 110% the page's px were
-// 1.65 of the screen's at 150%, the strip 43.6 of them, her end 48 of them
-// laid on its foot, up over its top, the flow light's ring past it
-// (zhoupengjie/Wakuwaku#90); bigger text sizes, more. The text size is what
-// the page's scale (page_sf) is over the display's (sf) and the zoom it has
-// (zoom). None: as it is.
-pub(super) fn zoom_for(taskbar: bool, sf: f64, page_sf: f64, zoom: f64) -> Option<f64> {
-    let text = page_sf / (sf * zoom);
-    let want = if taskbar && text > 1.0 { 1.0 / text } else { 1.0 };
-    ((want - zoom).abs() > 0.001).then_some(want)
 }
 
 // The page's zoom as its home and scale want it (zoom_for), set when it is
@@ -273,32 +252,7 @@ pub fn landing(sh: &Shared) -> Option<(i32, i32)> {
 // for her, and says how close she is (Snap: let go, and she is back).
 pub fn reach(sh: &Arc<Shared>, point: Option<(i32, i32)>, is_final: bool) -> Reach {
     let anchor = seat(sh);
-    let (event, state, changed) = {
-        let mut isl = sh.island.lock().unwrap();
-        let sf = isl.sf();
-        let was = isl.reaching;
-        let state = match (point, anchor) {
-            (Some(p), Some(a)) => {
-                let distance = ((p.0 - a.0) as f64).hypot((p.1 - a.1) as f64) / sf;
-                if distance < SNAP_PX { Reach::Snap } else if distance < REACH_PX { Reach::Near } else { Reach::Far }
-            }
-            _ => Reach::Far,
-        };
-        let event = if anchor.is_none() {
-            None
-        } else if state == Reach::Far {
-            std::mem::take(&mut isl.reaching).then_some(Value::Null)
-        } else if is_final && state == Reach::Snap {
-            // Letting go close enough: the page takes over with absorb.
-            None
-        } else {
-            isl.reaching = true;
-            let p = point.unwrap();
-            // Screen coordinates as the page has them (window.screenX): logical.
-            Some(json!({ "x": p.0 as f64 / sf, "y": p.1 as f64 / sf, "snap": state == Reach::Snap }))
-        };
-        (event, state, was != isl.reaching)
-    };
+    let (event, state, changed) = sh.island.lock().unwrap().reach(point, anchor, is_final);
     if changed {
         apply_visibility(sh);
     }

@@ -109,24 +109,6 @@ pub async fn desk_keep(app: tauri::AppHandle, entries: Vec<Value>, gone: Vec<Str
     true
 }
 
-// The layout with these entries in (in their places, new ones after) and those gone out.
-pub fn merge(old: &[Value], given: Vec<Value>, gone: &[String]) -> Value {
-    let mut given: Vec<Option<Value>> = given.into_iter().map(Some).collect();
-    let mut out = Vec::new();
-    for e in old {
-        let id = e["id"].as_str().unwrap_or("");
-        if gone.iter().any(|g| g == id) {
-            continue;
-        }
-        match given.iter_mut().find(|g| g.as_ref().is_some_and(|g| g["id"] == e["id"])) {
-            Some(g) => out.push(g.take().unwrap()),
-            None => out.push(e.clone()),
-        }
-    }
-    out.extend(given.into_iter().flatten());
-    Value::Array(out)
-}
-
 // The desktop's icons on this window's display, as rects in its px, as
 // Explorer's list draws each (imp::icons); None (null) when the desktop
 // could not be read (Explorer starting again, busy): the page asks again.
@@ -168,17 +150,6 @@ pub fn desk_picked(window: WebviewWindow, on: bool) {
             d.picked = on;
         }
     });
-}
-
-// The icons' rects (x, y, w, h: the screen's px) that lie on a display, in
-// its window's px (deskgrid.ts takes them as blocks to keep clear of).
-#[cfg_attr(not(windows), allow(dead_code))]
-pub(super) fn blocks_on(rects: &[(i32, i32, i32, i32)], mon: Mon, sf: f64) -> Vec<[f64; 4]> {
-    rects
-        .iter()
-        .filter(|&&(x, y, w, h)| x + w > mon.0 && x < mon.0 + mon.2 && y + h > mon.1 && y < mon.1 + mon.3)
-        .map(|&(x, y, w, h)| [(x - mon.0) as f64 / sf, (y - mon.1) as f64 / sf, w as f64 / sf, h as f64 / sf])
-        .collect()
 }
 
 // Where a point of this window's (its px) lies: which display, its work

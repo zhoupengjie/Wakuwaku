@@ -52,28 +52,6 @@ pub(super) fn lay(win: &WebviewWindow, (x, y): (i32, i32), (w, h): (i32, i32)) {
     }
 }
 
-// A step of lay: the window's place, or a size (physical).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Step {
-    Pos,
-    Size(i32, i32),
-}
-
-// The steps that lay a window at a size, from its size now (None: not
-// known): down to no more than the new size either way first, where it is
-// more, then its place, the new size, and its place again.
-pub(super) fn lay_steps(now: Option<(i32, i32)>, (w, h): (i32, i32)) -> Vec<Step> {
-    let mut steps = Vec::new();
-    if let Some((nw, nh)) = now {
-        let within = (nw.min(w), nh.min(h));
-        if within != (nw, nh) {
-            steps.push(Step::Size(within.0, within.1));
-        }
-    }
-    steps.extend([Step::Pos, Step::Size(w, h), Step::Pos]);
-    steps
-}
-
 // The window's size now (physical), asked of Windows directly (frameless.rs
 // rect, on any thread); None where it cannot be asked.
 pub(super) fn current_size(_win: &WebviewWindow) -> Option<(i32, i32)> {

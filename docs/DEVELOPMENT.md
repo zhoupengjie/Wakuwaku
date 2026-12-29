@@ -147,6 +147,18 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/fullscreen.rs   别的程序是否全屏（user32）
       src/logon.rs        开机自启：Run 的值和计划任务（任务栏和岛都有，Task Scheduler 的 COM）、这次登录是什么时候
       src/paper.rs        系统壁纸、选择文件和自动轮播
+      src/pins.rs         系统固定项的原生读取和去重合并
+      src/taskbar.rs      系统任务栏偏好和图标缩放
+    desktop/              桌面交互状态和布局计算。只依赖基础类型和 JSON，不访问真实窗口
+      src/screen.rs       工作区、主屏、跨屏坐标和窗口约束
+      src/pet.rs          宠物窗口、面板空间、步行和飞行动画
+      src/shortcuts.rs    快捷键解析和冲突检测
+      src/pointer.rs      两个窗口共用的点击穿透
+      src/island/         岛的布局、缩放、吸附、隐藏和唤回时机
+      src/embed.rs        Windows 任务栏中容纳胶囊的空隙
+      src/bars.rs         Dock 收起、唤回、点击穿透，多显示器任务栏与弹层布局
+      src/desk.rs         桌面卡片和图标命中、屏幕选择、布局合并和鼠标轮询间隔
+      src/winkeys.rs      Win 键组合判定、按键次序和窗口选择
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
@@ -157,7 +169,10 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     commands/             页面能调的命令（main.rs 里注册）：pet.rs 是她的窗口和两个页面共用的（ready、悬停、拖动、走路、菜单、确认的回答、键盘），island.rs 是岛的（展开、编辑任务栏、座位、让开、垫板、把她放出来、和 Windows 任务栏的交接），mod.rs 是别的（跳到会话、插件按钮、/debug/eval 的回答）；设置、副屏的条、桌面小工具、邮件、任务栏、插件的命令在各自的模块里
     loops.rs              她隔一会儿看一次的线程：鼠标（pointer）、插件（widgets）、监控（monitor）、全屏（fullscreen）、每半秒的 ticker；鼠标和监控的线程可以提前叫醒（wake_pointer、wake_monitor）
     webview.rs            WebView2 的启动参数（browser_args：在她那块屏的显卡上渲染等）和它放文件的地方
-    pet.rs                她的窗口：大小和位置、眼睛、拖动和被"携带"、走动、头顶的面板、飞回岛里
+    pet.rs                将宠物交互和动画应用到 Tauri 窗口
+    bars.rs               管理其他显示器上的任务栏、Dock 和弹层窗口
+    embed.rs              探测 Windows 任务栏并嵌入胶囊
+    shortcuts.rs          系统快捷键注册和事件转发
     island/               她的家的窗口：灵动岛、任务栏各放在哪，按页面要求扩大、伸手够她、把她吸回去、为设置临时升起、灵动岛下面有窗口时让开。mod.rs 是岛的状态、各种几何（在哪块屏、哪条边、多大）；strip.rs 是任务栏里的胶囊和告诉 Windows 的条带；window.rs 是窗口的排、建；stow.rs 是让开下面的窗口、显示和隐藏；handoff.rs 是和 Windows 任务栏的交接、窗口留在屏幕上；pointer.rs 是指针、座位、缩放、拉她和吸回去；front.rs 是设置、别的屏上来的确认、置顶，和 where_。岛的状态（Shared::island）是一把锁下的一个结构，指针线程、页面命令、窗口的几个线程各自短暂地拿（A1 起不在锁里等任何东西）；交接里等页面回答用通道，每一步告诉页面时新建，收的一头和已收到的回答归发出这一步、接着等的那个线程（thread_local）
     desk/                 桌面小工具的窗口：每块有小工具的屏一个，压在别的窗口下面、桌面图标上面（显示桌面后也在），点击只在小工具上被接住，每块屏的壁纸。mod.rs 是窗口本身（哪几块屏要、建、排、推给页面）；pointer.rs 是指针（在不在小工具上、多久看一次、桌面图标）；commands.rs 是页面能调的 desk_* 命令；drag.rs 是从她的家拖小工具到桌面；displays.rs 是每块屏的壁纸和标识（key_for）；counts.rs 是调试日志里每分钟的计数；win.rs 是 Windows 一侧（层级、键盘钩子、自己的消息线程），other.rs 是别的系统上的空实现。状态按谁有分开：每个窗口的事实和页面说过的（Desk）整份发布（DESKS，Arc，改时在副本上改完放回），指针线程拿一份 Arc 读，不等页面命令；告诉过每个页面的（Told）另放；窗口现在接不接鼠标、上次看时按键是否按下、Ctrl 的状态只归指针线程（thread_local）
     backplate.rs          垫在岛的窗口正下面的亚克力：一个自己的原生窗口，DWM 模糊它后面的别的窗口（#20）
@@ -177,7 +192,6 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     updates.rs            软件更新：看 GitHub 和 Gitee 的最新发布、在岛上提示、下载校验替换并重启
     crash.rs, crash/      崩溃报告：panic 钩子、未处理异常过滤器、守护进程看退出码、WebView2 进程挂掉；常开的尾日志、脱敏（redact.rs）、问一次、发到中转
     settings.rs           设置看到的快照、校验后的设置补丁（每个键的校验在 config.rs 的声明里，这里是其中有结构的那些校验函数）、设置的各个命令
-    pointer.rs            两个窗口共用的点击穿透
     screen.rs             各个显示器的工作区、设备名（\\.\DISPLAY1）和标识（设置 homeDisplay 用它记她在哪块屏）
     lhm_setup.rs          监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务
     winkeys.rs            任务栏的 Win 键：Win+1…9、Win+T、Win+B 从藏起来的 Windows 任务栏接过来（低级键盘钩子，自己的线程），按她的顺序

@@ -18,59 +18,6 @@ thread_local! {
     static CTRL_WAS: Cell<bool> = const { Cell::new(false) };
 }
 
-// Whether a point (the page's px) is in a rounded rect, its corners round.
-pub fn in_shape(x: f64, y: f64, s: &[f64; 5], margin: f64) -> bool {
-    let [sx, sy, w, h, r] = *s;
-    let (l, t, rr, b) = (sx - margin, sy - margin, sx + w + margin, sy + h + margin);
-    if x < l || x > rr || y < t || y > b {
-        return false;
-    }
-    let r = (r + margin).min(w / 2.0 + margin).min(h / 2.0 + margin).max(0.0);
-    let cx = x.clamp(l + r, rr - r);
-    let cy = y.clamp(t + r, b - r);
-    (x - cx).powi(2) + (y - cy).powi(2) <= r * r
-}
-
-// How soon the pointer's look is wanted (ms); None: not at all, the check
-// stopped (the design session, 2026-10-16): nobody about, no widget on the
-// display the pointer is on, or that desktop covered (a window maximized or
-// full screen over it). On a display with widgets every 250 ms; within 40 px
-// of one, or in the taskbar's strip (the display less its work area), every
-// 100 ms, so that a quick move onto one is caught (the VM, 2026-10-16: from
-// the taskbar 1 in 4 at 250 ms, 6 in 6 at 100 ms). Some picked with Ctrl,
-// as near one (a press off them is looked for). Ctrl held over that desktop,
-// every 40 ms (CTRL_MS): Ctrl let go, the mouse let go soon after; the Ctrl
-// going down is caught at once by its key (imp: a keyboard hook wakes the
-// pointer's loop), so with Ctrl up nothing is looked at more than before,
-// but while one of her own windows has the keyboard, when the hook hears
-// nothing (poll): then 40 ms too.
-pub fn pace(on_widgets: bool, seen: bool, quiet: bool, near: bool, in_strip: bool, ctrl: bool) -> Option<u64> {
-    if quiet || !on_widgets || !seen {
-        return None;
-    }
-    Some(if ctrl {
-        CTRL_MS
-    } else if near || in_strip {
-        100
-    } else {
-        250
-    })
-}
-pub(super) const CTRL_MS: u64 = 40;
-
-// Whether the pointer is looked at at all: someone about, and a desktop
-// window there.
-pub(super) fn looks_wanted(quiet: bool, desks: usize) -> bool {
-    !quiet && desks > 0
-}
-
-// What a stopped check gives the pointer's loop: never sooner than her own looks.
-pub(super) const IDLE_MS: u64 = 60_000;
-
-pub(super) fn contains(r: Mon, (x, y): (i32, i32)) -> bool {
-    x >= r.0 && x < r.0 + r.2 && y >= r.1 && y < r.1 + r.3
-}
-
 // One look at the pointer (physical px): each window takes the mouse while
 // it is on one of its widgets (or held, or a menu open there), lets it
 // through elsewhere. How long until the next look (ms; IDLE_MS: none wanted).
@@ -191,11 +138,6 @@ pub(super) fn tracing() -> bool {
 }
 // The icons as read this long ago are read again as Ctrl goes down.
 pub(super) const ICONS_FRESH: std::time::Duration = std::time::Duration::from_secs(3);
-
-// Whether a point of a desktop's page is on one of its icons (their rects).
-pub(super) fn on_icon(icons: &[[f64; 4]], x: f64, y: f64) -> bool {
-    icons.iter().any(|r| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3])
-}
 
 // A display's icons read again for its window, on a thread of their own
 // (Explorer answers), one at a time.

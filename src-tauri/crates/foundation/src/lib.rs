@@ -1,4 +1,5 @@
 //! Time, named threads and lock ordering shared by all her services.
+pub mod geometry;
 pub mod lock;
 
 use std::time::{SystemTime, UNIX_EPOCH};

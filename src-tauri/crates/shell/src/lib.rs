@@ -15,3 +15,5 @@ pub mod paper;
 pub mod logon;
 #[cfg(target_os = "macos")]
 pub mod main_queue;
+pub mod pins;
+pub mod taskbar;

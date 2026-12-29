@@ -85,12 +85,6 @@ pub fn parenting(sh: &Shared) -> Option<(isize, (i32, i32), (i32, i32), bool, bo
     Some((isl.hwnd, isl.pos, isl.size, isl.shown, isl.embedded && isl.cap.is_some() && !used(&isl)))
 }
 
-// In use: the pointer on it, the button held on her, reaching for her or
-// taking her in, something open in it, the settings, the prompts, risen.
-pub(super) fn used(isl: &Island) -> bool {
-    isl.ct.over || isl.opened || isl.settings_open || isl.holding || isl.reaching || isl.absorbing || isl.for_asks || isl.temp
-}
-
 // For embed.rs: whether the island is in use now (used), its window out of
 // Windows' taskbar for it: the capsule's place there is held meanwhile.
 pub fn in_use(sh: &Shared) -> bool {
@@ -142,23 +136,6 @@ pub fn side_changed(sh: &Shared) {
     sh.redraw();
     crate::fullscreen::ask();
     crate::embed::look_soon();
-}
-
-// The taskbar's window (physical) for its strip along an edge: its outer
-// edge on the strip's, the room inside it.
-pub(super) fn window_at(edge: Edge, b: (i32, i32, i32, i32), size: (i32, i32)) -> (i32, i32) {
-    match edge {
-        Edge::Bottom => (b.0, b.1 + b.3 - size.1),
-        Edge::Top | Edge::Left => (b.0, b.1),
-        Edge::Right => (b.0 + b.2 - size.0, b.1),
-    }
-}
-
-// The strip's thickness across it (physical), as it lies: what the page
-// draws it as (its CSS px times the scale), so that its inner edge is the
-// work area's, at any scale (175% left a hairline gap: zhoupengjie/Wakuwaku#2).
-pub(super) fn thickness(edge: Edge, b: (i32, i32, i32, i32)) -> i32 {
-    if edge.is_side() { b.2 } else { b.3 }
 }
 
 // The page told the strip's thickness when the strip, its edge or the window

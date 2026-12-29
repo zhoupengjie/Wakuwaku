@@ -90,7 +90,7 @@ use waku_shell::paper;
 mod pet;
 mod pins;
 mod plugins;
-mod pointer;
+use waku_desktop::pointer;
 use waku_platform::power;
 use waku_platform::pri;
 use waku_network::proxy;

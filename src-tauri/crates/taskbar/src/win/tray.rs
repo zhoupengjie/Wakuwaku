@@ -29,7 +29,7 @@ thread_local! {
 pub(super) static KEPT: Lock<Option<Vec<Kept>>> = Lock::new("taskbar::win::tray::KEPT", None);
 
 // The tray's icons and the buttons as last sent, for a page that has just come up.
-pub fn resend(sh: &Shared) {
+pub fn resend(sh: &dyn Host) {
     // The tray's by its thread, whose its pictures are.
     let ours = OURS.load(Ordering::SeqCst);
     if ours != 0 {
@@ -38,20 +38,20 @@ pub fn resend(sh: &Shared) {
     }
     let windows = SENT_WINDOWS.lock().unwrap().clone();
     if !windows.is_null() {
-        let _ = sh.app.emit_to("island", "taskbar:windows", crate::bars::for_main(sh, &windows));
+        sh.publish(Event::Windows(&windows, Delivery::Replay));
     }
     let keys = SENT_KEYS.lock().unwrap().clone();
     if let Some(keys) = keys.filter(|k| !k.is_null()) {
         send_ime_icons(sh, true);
-        let _ = sh.app.emit_to("island", "taskbar:keys", &*keys);
+        sh.publish(Event::Keys(&keys, Delivery::Replay));
     }
     let paper = PAPER.lock().unwrap().clone();
     if let Some(paper) = paper {
-        let _ = sh.app.emit_to("island", "taskbar:wallpaper", &*paper);
+        sh.publish(Event::Wallpaper(&paper));
     }
     let look = LOOK.lock().unwrap().clone();
     if let Some(look) = look {
-        let _ = sh.app.emit_to("island", "taskbar:look", &*look);
+        sh.publish(Event::Look(&look));
     }
 }
 
@@ -59,7 +59,7 @@ pub fn resend(sh: &Shared) {
 // itself brings the home's window to the front first, as the taskbar
 // comes there when pressed, so it may hand the front on (a menu not in
 // front does not close when you press elsewhere).
-pub fn press(sh: &Shared, key: u64, press: &str, home_hwnd: isize) -> bool {
+pub fn press(sh: &dyn Host, key: u64, press: &str, home_hwnd: isize) -> bool {
     let press = match press {
         "leftDown" => Press::LeftDown,
         "leftUp" => Press::LeftUp,
@@ -186,7 +186,7 @@ pub(super) fn resend_tray() {
     let sent = SENT.lock().unwrap().clone();
     if !sent.is_null() {
         PICTURES.with(|p| p.borrow_mut().sent.clear());
-        let _ = sh.app.emit_to("island", "taskbar:tray", sent);
+        sh.publish(Event::Tray(&sent));
     }
 }
 
@@ -198,7 +198,7 @@ pub(super) fn send_icons() {
     for line in systray::notes() {
         sh.log(&format!("taskbar: {line}"));
     }
-    let size = icon_px(&sh);
+    let size = icon_px(sh.as_ref());
     let shown = systray::shown();
     let kept = windows_kept();
     let (whole, light): (Vec<Value>, Vec<Value>) = {
@@ -241,7 +241,7 @@ pub(super) fn send_icons() {
         made
     };
     *SENT.lock().unwrap() = Value::Array(whole);
-    let _ = sh.app.emit_to("island", "taskbar:tray", Value::Array(light));
+    sh.publish(Event::Tray(&Value::Array(light)));
 }
 
 // An icon drawn as a PNG (a data: URL), size px across. Drawn twice, on

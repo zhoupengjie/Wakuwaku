@@ -215,10 +215,10 @@ pub(super) fn look_at_desktop(sent: &mut Sent) {
         log(&format!("look: {look}"));
         sent.look = look.clone();
         *LOOK.lock().unwrap() = Some(Arc::new(look.clone()));
-        let _ = sh.app.emit_to("island", "taskbar:look", look);
+        sh.publish(Event::Look(&look));
     }
     // Her taskbar on the other displays: each one's wallpaper too, for its Mica.
-    crate::bars::read_papers(&sh);
+    sh.read_papers();
     let Some(strip) = strip_now() else { return };
     let (mon, sf) = monitor_of(strip);
     let Some(paper) = wallpaper::read(mon) else { return };
@@ -231,10 +231,10 @@ pub(super) fn look_at_desktop(sent: &mut Sent) {
         return;
     }
     if let Some(file) = &paper.file {
-        let _ = sh.app.asset_protocol_scope().allow_file(file);
+        sh.allow_wallpaper(file);
     }
     log(&format!("wallpaper: {:?}, {}, {}", paper.file, paper.position, paper.color));
     sent.paper = now.clone();
     *PAPER.lock().unwrap() = Some(Arc::new(now.clone()));
-    let _ = sh.app.emit_to("island", "taskbar:wallpaper", now);
+    sh.publish(Event::Wallpaper(&now));
 }

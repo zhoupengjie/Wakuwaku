@@ -106,6 +106,7 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/theme.rs        界面主题与强调色
       src/calendar.rs     取本地日期、时间和当天零点
       src/scheduler.rs    系统计划任务和本次登录时长
+      src/mouse.rs        鼠标按键的物理状态，供桌宠与任务栏判断是否正在拖动
     connections/          Agent 安装与连接状态、桥接和用量记录
       src/connection/     每家 agent 一个文件，装、移除、看状态：claude.rs（插件、settings.json 里的 hooks）、codex.rs（hooks.json、信任）、agy.rs（hooks.json）、opencode.rs（插件文件）、omp.rs（扩展）、zcode.rs（config.json）、dsh.rs（插件和补丁文件，插件有没有被加载；DSH 自己的 hook 桥）、reasonix.rs（全局 settings.json）；file.rs 是它们共用的读写和备份，versions.rs 是各 agent 文件里写着的版本，mod.rs 是它们共有的（连上没有、写失败的原因）
       src/dsh_bridge.rs   DeepSeek Harness 自己的 hook 桥：装、看状态、修（connection/dsh.rs 决定走插件还是走桥）
@@ -172,6 +173,20 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/server.rs       127.0.0.1:47213 上的 HTTP 接口
       src/hooks.rs        她的 exe 当 agent 的 hook 跑（--wakuwaku-ensure-running、--wakuwaku-codex-hook，Antigravity、ZCode、DeepSeek Harness、Reasonix 的）：从 stdin 读事件交给端口，确认的回答打印回去，她不在时随会话启动她
       src/app_asks.rs     本机别的程序请用户批准（POST /ask）：挂着等面板上的批准或拒绝再回复，到期、撤回、看不见时回「没人回答」和原因；和验证码提醒一样接进确认面板（docs/WIDGETS.md）
+    taskbar/              Windows 任务栏服务，原生线程和消息循环。win/mod.rs 共用 Win32 声明、常量和日志，lib.rs 定义窗口接口和事件
+      src/winkeys.rs      任务栏的 Win 键：Win+1…9、Win+T、Win+B 从藏起来的 Windows 任务栏接过来（低级键盘钩子，自己的线程），按她的顺序
+      src/win/thread.rs   自己的线程：隐藏窗口和消息循环（run、wndproc）、WinEvent 和 shell 钩子（on_event、on_shell）、每半秒的 tick、资源管理器重启（on_created）
+      src/win/hold.rs     把 Windows 的任务栏藏起来、还回去（take、give_back）；另一份她拿着时等它放手；资源管理器启动完才接管（#85）；被别的程序反复叫出来时让开（#69 的拉锯）；交接用的截图（strip_picture）
+      src/win/work.rs     工作区自愈：条带的位置、工作区贴着条带设（set_work_area、keep_work）、桌面图标让开、重新占条带、顶栏下面的窗口挪开（keep_under_bar）；条带在哪条边、在哪由岛说了算，合在一起发布（PLACE），工作区为谁设过、自愈的计数只归任务栏线程（Work，thread_local），条带挪了用 WM_STRIP_MOVED 告诉它
+      src/win/tray.rs     接管托盘：图标画成 PNG 发给页面（画好的图只归任务栏线程，新页面要整份时发 WM_RESEND_TRAY 给它）、Windows 记着哪些放在外面、点击转给程序、请程序重新交图标（claim、ask_soon）
+      src/win/buttons.rs  窗口按钮：列表在自己的线程上重算再发（taskbar:windows），带上各窗口里的会话；算列表用的状态只归这个线程（Own，thread_local），任务栏线程看到窗口闪烁、激活、重绘、增减时用 Note 通过通道告诉它；启动程序、窗口的操作和右键菜单
+      src/win/thumbs.rs   缩略图（DWM thumbnail）：任务栏和 dock 列表上的实时画面，dock 图标上的角标；每个画面窗口由它所属的线程摆：列表的归任务栏线程（只留最后一次请求，发 WM_THUMBS），dock 的归主线程，谁也不同步等别人的窗口
+      src/win/keys.rs     键盘指示：布局、输入法、大写锁定，音量、网络、电池、麦克风/摄像头/位置在用（keys_loop）；别处用 Ask 通过通道叫它马上看，它发过的整份以 Arc 发布（SENT_KEYS）
+      src/win/look.rs     桌面壁纸和 Windows 的外观（深浅色、强调色、结束任务、秒、任务视图），给条带的云母；一条常驻的线程一次看一回，发过的只归它，以 Arc 发布（LOOK、PAPER），交还时叫它忘掉（LookAsk::Forget）
+      src/win/flyouts.rs  Windows 自己的弹出面板（快速设置、日历……）、音量、开始菜单、显示桌面、回收站（dock 用）
+      src/win/presses.rs  列表开着时看别处的点击（低级鼠标钩子），点外面就关
+      src/win/apps.rs     按应用 id 向 shell 要应用的名字和图标
+      src/embed.rs        探测 Windows 任务栏并嵌入胶囊
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     lhm_setup.rs          监控安装所需的设置变更和对话框窗口句柄
@@ -184,28 +199,16 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     webview.rs            WebView2 的启动参数（browser_args：在她那块屏的显卡上渲染等）和它放文件的地方
     pet.rs                将宠物交互和动画应用到 Tauri 窗口
     bars.rs               管理其他显示器上的任务栏、Dock 和弹层窗口
-    embed.rs              探测 Windows 任务栏并嵌入胶囊
+    embed.rs              岛的窗口状态和丢失后的重启回调
     shortcuts.rs          系统快捷键注册和事件转发
     island/               她的家的窗口：灵动岛、任务栏各放在哪，按页面要求扩大、伸手够她、把她吸回去、为设置临时升起、灵动岛下面有窗口时让开。mod.rs 是岛的状态、各种几何（在哪块屏、哪条边、多大）；strip.rs 是任务栏里的胶囊和告诉 Windows 的条带；window.rs 是窗口的排、建；stow.rs 是让开下面的窗口、显示和隐藏；handoff.rs 是和 Windows 任务栏的交接、窗口留在屏幕上；pointer.rs 是指针、座位、缩放、拉她和吸回去；front.rs 是设置、别的屏上来的确认、置顶，和 where_。岛的状态（Shared::island）是一把锁下的一个结构，指针线程、页面命令、窗口的几个线程各自短暂地拿（A1 起不在锁里等任何东西）；交接里等页面回答用通道，每一步告诉页面时新建，收的一头和已收到的回答归发出这一步、接着等的那个线程（thread_local）
     desk/                 桌面小工具的窗口：每块有小工具的屏一个，压在别的窗口下面、桌面图标上面（显示桌面后也在），点击只在小工具上被接住，每块屏的壁纸。mod.rs 是窗口本身（哪几块屏要、建、排、推给页面）；pointer.rs 是指针（在不在小工具上、多久看一次、桌面图标）；commands.rs 是页面能调的 desk_* 命令；drag.rs 是从她的家拖小工具到桌面；displays.rs 是每块屏的壁纸和标识（key_for）；counts.rs 是调试日志里每分钟的计数；win.rs 是 Windows 一侧（层级、键盘钩子、自己的消息线程），other.rs 是别的系统上的空实现。状态按谁有分开：每个窗口的事实和页面说过的（Desk）整份发布（DESKS，Arc，改时在副本上改完放回），指针线程拿一份 Arc 读，不等页面命令；告诉过每个页面的（Told）另放；窗口现在接不接鼠标、上次看时按键是否按下、Ctrl 的状态只归指针线程（thread_local）
     backplate.rs          垫在岛的窗口正下面的亚克力：一个自己的原生窗口，DWM 模糊它后面的别的窗口（#20）
-    taskbar/              任务栏模式的 Windows 一侧：mod.rs 是对外的函数、页面能调的 taskbar_* 命令、启动时补还（recover），非 Windows 上什么都不做（imp）；Windows 上的各部分在 win/，共用的 Win32 声明、常量和日志在 win/mod.rs，各部分的状态在各自的文件里（mod.rs 用 use 引回来给别的文件用）：
-      win/thread.rs       自己的线程：隐藏窗口和消息循环（run、wndproc）、WinEvent 和 shell 钩子（on_event、on_shell）、每半秒的 tick、资源管理器重启（on_created）
-      win/hold.rs         把 Windows 的任务栏藏起来、还回去（take、give_back）；另一份她拿着时等它放手；资源管理器启动完才接管（#85）；被别的程序反复叫出来时让开（#69 的拉锯）；交接用的截图（strip_picture）
-      win/work.rs         工作区自愈：条带的位置、工作区贴着条带设（set_work_area、keep_work）、桌面图标让开、重新占条带、顶栏下面的窗口挪开（keep_under_bar）；条带在哪条边、在哪由岛说了算，合在一起发布（PLACE），工作区为谁设过、自愈的计数只归任务栏线程（Work，thread_local），条带挪了用 WM_STRIP_MOVED 告诉它
-      win/tray.rs         接管托盘：图标画成 PNG 发给页面（画好的图只归任务栏线程，新页面要整份时发 WM_RESEND_TRAY 给它）、Windows 记着哪些放在外面、点击转给程序、请程序重新交图标（claim、ask_soon）
-      win/buttons.rs      窗口按钮：列表在自己的线程上重算再发（taskbar:windows），带上各窗口里的会话；算列表用的状态只归这个线程（Own，thread_local），任务栏线程看到窗口闪烁、激活、重绘、增减时用 Note 通过通道告诉它；启动程序、窗口的操作和右键菜单
-      win/thumbs.rs       缩略图（DWM thumbnail）：任务栏和 dock 列表上的实时画面，dock 图标上的角标；每个画面窗口由它所属的线程摆：列表的归任务栏线程（只留最后一次请求，发 WM_THUMBS），dock 的归主线程，谁也不同步等别人的窗口
-      win/keys.rs         键盘指示：布局、输入法、大写锁定，音量、网络、电池、麦克风/摄像头/位置在用（keys_loop）；别处用 Ask 通过通道叫它马上看，它发过的整份以 Arc 发布（SENT_KEYS）
-      win/look.rs         桌面壁纸和 Windows 的外观（深浅色、强调色、结束任务、秒、任务视图），给条带的云母；一条常驻的线程一次看一回，发过的只归它，以 Arc 发布（LOOK、PAPER），交还时叫它忘掉（LookAsk::Forget）
-      win/flyouts.rs      Windows 自己的弹出面板（快速设置、日历……）、音量、开始菜单、显示桌面、回收站（dock 用）
-      win/presses.rs      列表开着时看别处的点击（低级鼠标钩子），点外面就关
-      win/apps.rs         按应用 id 向 shell 要应用的名字和图标
+    taskbar/              页面命令、启动补还、非 Windows 空实现（mod.rs）和原生任务栏的窗口与事件适配（host.rs）
     pins.rs               第一次启动时读 Windows 自己任务栏的固定项（只读一次，不写回）
     crash.rs              WebView2 故障回调和维护服务的桌面操作
     settings.rs           设置看到的快照、校验后的设置补丁（每个键的校验在 config.rs 的声明里，这里是其中有结构的那些校验函数）、设置的各个命令
     screen.rs             各个显示器的工作区、设备名（\\.\DISPLAY1）和标识（设置 homeDisplay 用它记她在哪块屏）
-    winkeys.rs            任务栏的 Win 键：Win+1…9、Win+T、Win+B 从藏起来的 Windows 任务栏接过来（低级键盘钩子，自己的线程），按她的顺序
     plugins.rs            内置插件和第三方插件的设置检查、组件归属与运行入口
     market.rs             市场命令和后台任务入口
     packs.rs              宠物、壁纸以及预览目录的桌面操作

@@ -89,10 +89,6 @@ tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset",
 serde.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
-# The taskbar's tray icons, drawn into PNGs for its page (taskbar.rs); both
-# already in the tree, under Tauri.
-png.workspace = true
-base64.workspace = true
 # Tauri's async runtime made with fewer threads (main.rs); already in the tree, under Tauri.
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
@@ -122,19 +118,12 @@ panic = "abort"
 strip = true
 
 [target."cfg(windows)".dependencies]
+waku-taskbar = { path = "crates/taskbar" }
 winreg.workspace = true
 # WebView2's ProcessFailed: her pages' renderer gone (crash.rs); both
 # already in the tree, under Tauri.
 webview2-com = "0.39"
 windows-core.workspace = true
-# UI Automation (embed.rs): where Windows' own taskbar's buttons lie, for
-# her capsule to sit in a free stretch of it, with COM (Win32_System_Com)
-# on; and what is playing, with its play, pause, next and previous
-# (plugins/media.rs): Windows' media sessions (Windows.Media.Control, the
-# volume flyout's). All already in the tree, under Tauri, these features
-# and namespaces added to it.
-windows.workspace = true
-
 [target."cfg(target_os = \"macos\")".dependencies]
 # The island over the menu bar, round the notch (notch.rs): the window's level
 # and the screen's notch; both already in the tree, under Tauri.

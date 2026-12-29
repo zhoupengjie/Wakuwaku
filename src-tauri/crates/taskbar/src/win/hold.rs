@@ -9,12 +9,12 @@ use super::*;
 use crate::lock::Lock;
 use crate::win32::{FindWindowExW, GetWindowThreadProcessId};
 
-pub(super) struct Host {
+pub(super) struct MessageWindow {
     pub(super) hwnd: isize,
     pub(super) thread: JoinHandle<()>,
 }
 
-pub(super) static HOST: Lock<Option<Host>> = Lock::new("taskbar::win::hold::HOST", None);
+pub(super) static HOST: Lock<Option<MessageWindow>> = Lock::new("taskbar::win::hold::HOST", None);
 // The buttons' thread (buttons.rs tasks_loop).
 pub(super) static TASKS: Lock<Option<JoinHandle<()>>> = Lock::new("taskbar::win::hold::TASKS", None);
 // The keyboard's thread (keys.rs keys_loop).
@@ -31,7 +31,7 @@ pub fn set_edge(edge: Edge, room: bool) {
     // desktop moves them (icons.rs hold).
     if edge == Edge::Bottom && edge_now() != Edge::Bottom && is_up() {
         if let Some(sh) = sh() {
-            for line in crate::icons::hold_within(&sh.dir, Duration::from_secs(2)) {
+            for line in crate::icons::hold_within(sh.dir(), Duration::from_secs(2)) {
                 sh.log(&line);
             }
         }
@@ -122,19 +122,19 @@ pub fn waiting() -> bool {
 
 // Waits, looking every two seconds; the taskbar taken once the other has
 // gone (its window shown again, which takes the strip).
-pub(super) fn wait_for_other(sh: &Shared, pid: u32) {
+pub(super) fn wait_for_other(sh: &dyn Host, pid: u32) {
     if WAITING.swap(true, Ordering::SeqCst) {
         return;
     }
     sh.log(&format!("taskbar: another copy of her (pid {pid}) holds the taskbar: this one waits"));
-    let sh = crate::shared(&sh.app);
+    let sh = sh.retain();
     std::thread::spawn(move || {
         while other_holder().is_some() {
             std::thread::sleep(Duration::from_secs(2));
         }
         WAITING.store(false, Ordering::SeqCst);
         sh.log("taskbar: the other copy let the taskbar go: this one takes it");
-        crate::island::apply_visibility(&sh);
+        sh.apply_visibility();
     });
 }
 
@@ -191,12 +191,12 @@ pub(super) fn explorer_unready(settle: Duration) -> Option<String> {
 // Waits as for another copy (waiting: her window hidden, nothing taken),
 // looking every second, until Explorer has run `settle` (at_most: or so
 // long has gone by); then shown again, which takes the strip.
-pub(super) fn wait_for_explorer(sh: &Shared, why: &str, settle: Duration, at_most: Option<Duration>) {
+pub(super) fn wait_for_explorer(sh: &dyn Host, why: &str, settle: Duration, at_most: Option<Duration>) {
     if WAITING.swap(true, Ordering::SeqCst) {
         return;
     }
     sh.log(&format!("taskbar: {why}: this one waits for it (zhoupengjie/Wakuwaku#85)"));
-    let sh = crate::shared(&sh.app);
+    let sh = sh.retain();
     std::thread::spawn(move || {
         let began = Instant::now();
         loop {
@@ -212,7 +212,7 @@ pub(super) fn wait_for_explorer(sh: &Shared, why: &str, settle: Duration, at_mos
             }
         }
         WAITING.store(false, Ordering::SeqCst);
-        crate::island::apply_visibility(&sh);
+        sh.apply_visibility();
     });
 }
 
@@ -297,8 +297,8 @@ pub(super) fn step_away(away: Duration) {
     let Some(sh) = sh() else { return };
     std::thread::spawn(move || {
         let why = format!("Explorer started again {LOOP_TIMES} times within {} s", LOOP_WITHIN.as_secs());
-        wait_for_explorer(&sh, &why, away, None);
-        crate::island::apply_visibility(&sh);
+        wait_for_explorer(sh.as_ref(), &why, away, None);
+        sh.apply_visibility();
     });
 }
 
@@ -361,7 +361,7 @@ mod explorer_tests {
 // Before this one's window shows for the taskbar (island/): should
 // another copy hold it, this one waits.
 // Nor while Explorer is still starting (explorer_unready): it waits too.
-pub fn look_for_other(sh: &Shared) {
+pub fn look_for_other(sh: &dyn Host) {
     if is_up() || waiting() {
         return;
     }
@@ -383,8 +383,8 @@ pub(super) fn yield_to_elder() {
     }
     if let Some(sh) = sh() {
         std::thread::spawn(move || {
-            wait_for_other(&sh, pid);
-            crate::island::apply_visibility(&sh);
+            wait_for_other(sh.as_ref(), pid);
+            sh.apply_visibility();
         });
     }
 }
@@ -392,7 +392,7 @@ pub(super) fn yield_to_elder() {
 // Windows' taskbar put away and the tray taken, before the strip is
 // laid; false while another copy holds it, or while Explorer is still
 // starting (this one then waits).
-pub fn take(sh: &Shared, strip: (i32, i32, i32, i32)) -> bool {
+pub fn take(sh: &dyn Host, strip: (i32, i32, i32, i32)) -> bool {
     if is_up() {
         return true;
     }
@@ -404,8 +404,8 @@ pub fn take(sh: &Shared, strip: (i32, i32, i32, i32)) -> bool {
         wait_for_explorer(sh, &why, EXPLORER_SETTLE, Some(EXPLORER_AT_MOST));
         return false;
     }
-    *SH.lock().unwrap() = Some(crate::shared(&sh.app));
-    let file = sh.dir.join("taskbar.json");
+    *SH.lock().unwrap() = Some(sh.retain());
+    let file = sh.dir().join("taskbar.json");
     // The shell's windows before hers is up, to compare with after (shell.rs LoneWin).
     sh.log(&format!("taskbar: {}", shell::lone_win().said()));
     // Each step timed, for a start that took long (one took 600 ms
@@ -421,20 +421,20 @@ pub fn take(sh: &Shared, strip: (i32, i32, i32, i32)) -> bool {
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let thread = crate::spawn_named("taskbar host", move || run(strip, ready_tx));
     match ready_rx.recv_timeout(Duration::from_secs(3)) {
-        Ok(hwnd) => *HOST.lock().unwrap() = Some(Host { hwnd, thread }),
+        Ok(hwnd) => *HOST.lock().unwrap() = Some(MessageWindow { hwnd, thread }),
         Err(_) => sh.log("taskbar: its thread did not start"),
     }
     let host = began.elapsed() - hidden - guard;
     sh.log(&format!("taskbar: Windows' put away; guard started: {guarded} (put away {} ms, guard {} ms, host {} ms)", hidden.as_millis(), guard.as_millis(), host.as_millis()));
     TASKS_STOP.store(false, Ordering::SeqCst);
-    let sh = crate::shared(&sh.app);
+    let sh = sh.retain();
     let (keys_sh, input_sh) = (sh.clone(), sh.clone());
     // Its way in first: what the taskbar's thread sees from now on reaches it.
     let notes = notes();
     *TASKS.lock().unwrap() = Some(crate::spawn_named("taskbar buttons", move || tasks_loop(sh, notes)));
     // Which input method is in front, told by Windows' input switcher
     // (inputs.rs): its mark read again at once when it changes.
-    crate::inputs::set_size(icon_px(&keys_sh));
+    crate::inputs::set_size(icon_px(keys_sh.as_ref()));
     // Its way in made before: an input method switched at once is not missed.
     let asks = asks();
     crate::inputs::start(png_of, Box::new(keys_now_asked), Box::new(move |line: &str| input_sh.log(&format!("taskbar: {line}"))));
@@ -463,7 +463,7 @@ pub(super) fn stop_within(name: &str, thread: JoinHandle<()>) -> bool {
 }
 
 // The tray handed back to Explorer and its taskbar shown again.
-pub fn give_back(sh: &Shared) {
+pub fn give_back(sh: &dyn Host) {
     // Windows' own keys first: its taskbar has them again (winkeys.rs).
     crate::winkeys::stop();
     TASKS_STOP.store(true, Ordering::SeqCst);
@@ -497,7 +497,7 @@ pub fn give_back(sh: &Shared) {
         unsafe { PostMessageW(host.hwnd as Hwnd, WM_STOP, 0, 0) };
         stop_within("the taskbar's thread", host.thread);
     }
-    let file = sh.dir.join("taskbar.json");
+    let file = sh.dir().join("taskbar.json");
     if file.exists() {
         sh.log(&format!("taskbar: Windows' given back: {}", shell::restore(&file)));
     }
@@ -511,8 +511,8 @@ pub fn give_back(sh: &Shared) {
     // again, not waited for: it takes some seconds, the desktop putting
     // them back first. Quitting, she is gone before then, and her guard
     // does it (main.rs). Taken again, the work area is made anew.
-    if crate::icons::file(&sh.dir).exists() {
-        let (dir, log) = (sh.dir.clone(), crate::shared(&sh.app));
+    if crate::icons::file(sh.dir()).exists() {
+        let (dir, log) = (sh.dir().to_owned(), sh.retain());
         std::thread::spawn(move || {
             for line in crate::icons::given_back(&dir) {
                 log.log(&line);
@@ -618,7 +618,7 @@ pub(super) fn put_away_again(how: &str) {
             // As the person had it (shell.rs hang_state): one she set to hide
             // itself would stay slid away. This thread answers: its tray
             // hands the message on, as rehide's.
-            let state = sh().is_some_and(|sh| shell::hang_state(&sh.dir.join("taskbar.json")));
+            let state = sh().is_some_and(|sh| shell::hang_state(&sh.dir().join("taskbar.json")));
             log(&format!("Windows' shown by her guard while she did not answer ({how}): left up till she does{}", if state { ", as it was before her" } else { "" }));
         }
         return;
@@ -657,12 +657,7 @@ pub(super) fn give_up() {
     let Some(sh) = sh() else { return };
     // Not on this thread: going home stops it and waits for it (give_back).
     std::thread::spawn(move || {
-        crate::shared::set_display(&sh, "island");
-        // The island settled in its new home first.
-        std::thread::sleep(Duration::from_secs(2));
-        let lang = sh.lang();
-        let (words, label) = (crate::i18n::t(lang, "taskbar.tug"), crate::i18n::t(lang, "taskbar.tugTap"));
-        sh.to_pages(waku_runtime::PageEvent::Nudge(json!({ "id": "taskbar-tug", "icon": "flag", "words": words, "label": label, "value": "", "private": false, "open": { "tab": "look" } })));
+        sh.give_up();
     });
 }
 

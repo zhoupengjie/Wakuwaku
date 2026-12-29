@@ -146,7 +146,7 @@ pub(super) static TASKS_DOING: Lock<&'static str> = Lock::new("taskbar::win::but
 // windows come and go, and with the CPU busy they came late (the user,
 // 2026-11-08: 高负载的情况下整个界面很容易卡死). Slowed with the process
 // while nobody is about (shared.rs check_quiet).
-pub(super) fn tasks_loop(sh: Arc<Shared>, notes: Receiver<Note>) {
+pub(super) fn tasks_loop(sh: Arc<dyn Host>, notes: Receiver<Note>) {
     ON_BUTTONS.with(|on| on.set(true));
     let doing = |what: &'static str| *TASKS_DOING.lock().unwrap() = what;
     let stopping = || TASKS_STOP.load(Ordering::SeqCst);
@@ -182,18 +182,18 @@ pub(super) fn tasks_loop(sh: Arc<Shared>, notes: Receiver<Note>) {
         if marked_at.elapsed() >= Duration::from_secs(3) {
             marked_at = Instant::now();
             doing("marking the sessions' windows");
-            mark_sessions(&sh);
+            mark_sessions(sh.as_ref());
         }
         doing("making the buttons");
-        send_windows(&sh);
+        send_windows(sh.as_ref());
     }
 }
 
 // Each session with a window of its own to go to, by that window; one
 // gone out of sight (state.rs is_shown) marks none, its window's button
 // there as ever.
-pub(super) fn mark_sessions(sh: &Shared) {
-    let targets = sh.services.runtime.sessions.jump_targets();
+pub(super) fn mark_sessions(sh: &dyn Host) {
+    let targets = sh.jump_targets();
     // Found before and still there: kept, looked for anew after a
     // minute (a session may move to another window); not found before:
     // looked for again after a while (many have no window of their own).
@@ -204,7 +204,7 @@ pub(super) fn mark_sessions(sh: &Shared) {
     looked.retain(|id, _| targets.iter().any(|t| t.0 == *id));
     let retry = Duration::from_secs(if sh.is_quiet() { 60 } else { 15 });
     let mut marks: HashMap<isize, Vec<Value>> = HashMap::new();
-    let mut asks: Vec<(crate::agents::state::Chain, Vec<String>)> = Vec::new();
+    let mut asks: Vec<(waku_foundation::Chain, Vec<String>)> = Vec::new();
     let mut asked: Vec<(String, String)> = Vec::new();
     for (id, mood, chain, hints) in targets {
         if let Some(&(hwnd, pid, at)) = found.get(&id) {
@@ -313,7 +313,7 @@ pub(super) fn plain_png(size: i32) -> String {
 // or not; then the others in the order their first windows came. Each
 // with its windows (each with the sessions in it), its name, its icon (its
 // first window's, else its file's).
-pub(super) fn send_windows(sh: &Shared) {
+pub(super) fn send_windows(sh: &dyn Host) {
     let found = tasks::list();
     let front = tasks::front();
     // Their order; what is kept per window goes with the window; the
@@ -335,7 +335,7 @@ pub(super) fn send_windows(sh: &Shared) {
     });
     // As big as the buttons show them alone (island.ts, 24px); smaller
     // with their titles, and in the lists above them.
-    let size = (24.0 * crate::island::scale(sh)).round() as i32;
+    let size = (24.0 * sh.scale()).round() as i32;
     // Kept on the taskbar: its path, and the app id of one Windows only
     // starts by it (a store app: Settings, Calculator).
     let pinned: Vec<(String, Option<String>)> = sh
@@ -448,8 +448,7 @@ pub(super) fn send_windows(sh: &Shared) {
     if *sent != list {
         *sent = list.clone();
         drop(sent);
-        let _ = sh.app.emit_to("island", "taskbar:windows", crate::bars::for_main(sh, &list));
-        crate::bars::refresh(sh);
+        sh.publish(Event::Windows(&list, Delivery::Update));
     }
 }
 
@@ -476,7 +475,7 @@ pub fn windows_now() -> Value {
 // Windows' own taskbar, zhoupengjie/Wakuwaku#36): Windows asks first,
 // and what cannot run so (most apps from the Store) is not started
 // otherwise, only told in the log.
-pub fn app(sh: &Shared, what: &str, path: &str, id: Option<&str>) -> bool {
+pub fn app(sh: &dyn Host, what: &str, path: &str, id: Option<&str>) -> bool {
     let done = match what {
         "launch" | "admin" => {
             let admin = what == "admin";
@@ -503,7 +502,7 @@ pub fn app(sh: &Shared, what: &str, path: &str, id: Option<&str>) -> bool {
             // Explorer's shortcut alone, and the press seemed to come
             // before the program (2026-10-12). Run as administrator, it
             // waits there for Windows' asking to be answered.
-            let log_sh = crate::shared(&sh.app);
+            let log_sh = sh.retain();
             crate::spawn_named("launch", move || {
                 tasks::with_com();
                 let started = Instant::now();
@@ -533,7 +532,7 @@ pub fn app(sh: &Shared, what: &str, path: &str, id: Option<&str>) -> bool {
                     None => json!({ "path": path, "name": name }),
                 });
             }
-            crate::shared(&sh.app).change(json!({ "taskbarPinned": kept }));
+            sh.set_pins(kept);
             true
         }
         _ => false,
@@ -597,10 +596,10 @@ pub fn window(what: &str, hwnd: isize) -> bool {
                 // one in front before Start (not minimized), as on Windows'.
                 if front {
                     close_flyout();
-                    let brought = crate::agents::jump::bring_window(hwnd);
+                    let brought = jump::bring_window(hwnd);
                     log(&format!("the next of its windows: {hwnd} brought {brought}"));
                 } else if close_flyout() {
-                    crate::agents::jump::bring_window(hwnd);
+                    jump::bring_window(hwnd);
                 } else {
                     tasks::press(hwnd);
                 }
@@ -610,7 +609,7 @@ pub fn window(what: &str, hwnd: isize) -> bool {
         }
         "drag" => {
             std::thread::spawn(move || {
-                let brought = crate::agents::jump::bring_window(hwnd);
+                let brought = jump::bring_window(hwnd);
                 log(&format!("a file held over its button: {hwnd} brought {brought}"));
                 wake_tasks();
             });
@@ -639,7 +638,7 @@ pub fn window(what: &str, hwnd: isize) -> bool {
 pub fn windows(hwnds: Vec<isize>) -> bool {
     std::thread::spawn(move || {
         let closed = close_flyout();
-        tasks::press_all(&hwnds, !closed, crate::taskbar::note);
+        tasks::press_all(&hwnds, !closed, super::note);
         wake_tasks();
     });
     true
@@ -651,7 +650,7 @@ pub fn windows(hwnds: Vec<isize>) -> bool {
 // own, off the main one), so the page hears when it has gone.
 pub fn window_menu(hwnds: Vec<isize>, lang: &'static str) -> bool {
     let words = ["taskbar.restoreAll", "taskbar.minimizeAll", "taskbar.closeAll"].map(|k| crate::i18n::t(lang, k));
-    let shown = tasks::window_menu(&hwnds, [&words[0], &words[1], &words[2]], crate::taskbar::note);
+    let shown = tasks::window_menu(&hwnds, [&words[0], &words[1], &words[2]], super::note);
     let what = match &shown {
         Some((front, picked)) => format!("in front {front}, picked {picked:#x}"),
         None => "none to show".into(),

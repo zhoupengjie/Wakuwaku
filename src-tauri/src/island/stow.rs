@@ -77,7 +77,7 @@ pub fn ready(sh: &Arc<Shared>) {
     };
     crate::fullscreen::ask();
     sh.redraw();
-    taskbar::resend(sh);
+    taskbar::resend(sh.as_ref());
     tell_strip(sh, true);
     // The band at a Mac's screen top, now that the page hears it.
     crate::notch::settle(sh);
@@ -134,7 +134,7 @@ pub(super) fn show_or_hide(sh: &Arc<Shared>) {
     // Another copy of her holding the taskbar: this one waits, its window
     // not shown over the other's.
     if sh.home() == "taskbar" {
-        taskbar::look_for_other(sh);
+        taskbar::look_for_other(sh.as_ref());
     }
     let want = is_shown(sh);
     let (created, ready, shown) = {

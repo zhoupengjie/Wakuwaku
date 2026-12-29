@@ -65,9 +65,6 @@ pub(super) extern "system" fn press_hook(code: i32, wparam: usize, lparam: isize
 // page (its px), for it to tell what was pressed.
 pub(super) fn press_seen(x: i32, y: i32) {
     if let Some(sh) = sh() {
-        let ((ox, oy), sf) = crate::island::origin(&sh);
-        let _ = sh.app.emit_to("island", "taskbar:press", json!({ "x": (x - ox) as f64 / sf, "y": (y - oy) as f64 / sf }));
-        // A list or menu open over her taskbar on another display.
-        crate::bars::pressed(&sh, (x, y));
+        sh.publish(Event::Press(x, y));
     }
 }

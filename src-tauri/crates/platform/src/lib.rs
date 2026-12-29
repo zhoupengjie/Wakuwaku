@@ -24,3 +24,4 @@ pub mod theme;
 pub mod wallpaper;
 pub mod scheduler;
 pub mod calendar;
+pub mod mouse;

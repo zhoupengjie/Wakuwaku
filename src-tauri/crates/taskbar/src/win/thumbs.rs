@@ -414,10 +414,10 @@ pub fn dock_thumbs_over(dock: isize) {
 // Hers raised as a batch (raise_own), each waiting its turn on the main
 // thread: the pictures' windows after them, from there (in its queue
 // after those raises).
-pub(super) fn raise_own_with_thumbs(sh: &Shared) {
+pub(super) fn raise_own_with_thumbs(sh: &dyn Host) {
     let own = sh.own_windows();
     tasks::raise_own(&own);
-    let _ = sh.app.run_on_main_thread(thumbs_on_top);
+    sh.on_main(thumbs_on_top);
 }
 
 // Windows' live pictures of windows (DWM thumbnails) in a host window of

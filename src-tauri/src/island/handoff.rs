@@ -68,7 +68,7 @@ pub(super) fn handoff_cover(sh: &Arc<Shared>) -> bool {
     if sh.home() != "taskbar" || taskbar::is_up() {
         return false;
     }
-    taskbar::look_for_other(sh);
+    taskbar::look_for_other(sh.as_ref());
     if !is_shown(sh) {
         return false;
     }

@@ -46,8 +46,8 @@ pub(super) fn ask_keys(ask: Ask) {
 }
 
 // A small icon's size on her display (physical px), as Windows' taskbar draws its tray's.
-pub(super) fn icon_px(sh: &Shared) -> i32 {
-    (16.0 * crate::island::scale(sh)).round() as i32
+pub(super) fn icon_px(sh: &dyn Host) -> i32 {
+    (16.0 * sh.scale()).round() as i32
 }
 
 // The keyboard (tasks::keys) and the volume (audio.rs) looked at four
@@ -63,7 +63,7 @@ pub(super) fn icon_px(sh: &Shared) -> i32 {
 // (inputs.rs) as last told by Windows' input switcher, read there only
 // when it or the layout changes; its icons sent once each
 // (taskbar:imeIcons, { key: png }), named by key in the keys' ime.
-pub(super) fn keys_loop(sh: Arc<Shared>, asks: Receiver<Ask>) {
+pub(super) fn keys_loop(sh: Arc<dyn Host>, asks: Receiver<Ask>) {
     crate::power::thread_eco();
     let _com = crate::audio::Com::new();
     let mut speakers = crate::audio::Reader::new();
@@ -82,7 +82,7 @@ pub(super) fn keys_loop(sh: Arc<Shared>, asks: Receiver<Ask>) {
             wifi = bars(net);
             used = using();
             battery = waku_monitor::monitor::battery_state();
-            crate::inputs::set_size(icon_px(&sh));
+            crate::inputs::set_size(icon_px(sh.as_ref()));
         }
         let keys = tasks::keys_cheap();
         crate::inputs::layout(keys.hkl);
@@ -97,12 +97,10 @@ pub(super) fn keys_loop(sh: Arc<Shared>, asks: Receiver<Ask>) {
             native = tasks::ime_native();
             volume = speakers.read().map(|(level, muted)| json!([level, muted]));
         }
-        send_ime_icons(&sh, false);
+        send_ime_icons(sh.as_ref(), false);
         let now = json!({ "lang": keys.lang, "native": native, "caps": keys.caps, "ime": crate::inputs::now(), "net": net, "bars": wifi, "use": used, "volume": volume, "battery": battery });
         if now != sent {
-            let _ = sh.app.emit_to("island", "taskbar:keys", now.clone());
-            // Split, quick settings perhaps in the dock (bars.rs).
-            crate::bars::keys(&sh, &now);
+            sh.publish(Event::Keys(&now, Delivery::Update));
             *SENT_KEYS.lock().unwrap() = Some(Arc::new(now.clone()));
             sent = now;
         }
@@ -137,10 +135,10 @@ pub(super) fn keys_now_asked() {
 
 // The input methods' icons the page has not had (all of them for a page
 // just come up), before the keys that name them.
-pub(super) fn send_ime_icons(sh: &Shared, all: bool) {
+pub(super) fn send_ime_icons(sh: &dyn Host, all: bool) {
     let icons = crate::inputs::icons(all);
     if !icons.is_empty() {
-        let _ = sh.app.emit_to("island", "taskbar:imeIcons", Value::Object(icons.into_iter().map(|(k, png)| (k, json!(png))).collect()));
+        sh.publish(Event::ImeIcons(Value::Object(icons.into_iter().map(|(k, png)| (k, json!(png))).collect())));
     }
 }
 

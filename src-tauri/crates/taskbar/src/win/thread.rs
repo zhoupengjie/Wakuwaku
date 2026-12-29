@@ -124,7 +124,7 @@ pub(super) fn run(strip: (i32, i32, i32, i32), ready: std::sync::mpsc::Sender<is
         // thread is waiting for this one to end (hold.rs stop_within), and
         // each call waited on it till it gave up, two seconds.
         if let Some(sh) = sh() {
-            let _ = sh.app.run_on_main_thread(|| {
+            sh.on_main(|| {
                 dock_thumbs(Vec::new(), None);
                 dock_badges(Vec::new());
             });
@@ -239,10 +239,10 @@ pub(super) fn tick() {
     // The desktop lifted over her taskbar after the raises that followed
     // it to the front (over_desktop): raised again.
     if let Some(sh) = sh() {
-        let me = crate::island::hwnd(&sh);
+        let me = sh.island_hwnd();
         if me != 0 && !RAISING.load(Ordering::SeqCst) && tasks::under_desktop(me) {
             log("the desktop lay over her windows (show the desktop): raised again");
-            raise_own_with_thumbs(&sh);
+            raise_own_with_thumbs(sh.as_ref());
         }
     }
     keep_work(false);

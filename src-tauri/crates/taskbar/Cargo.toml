@@ -1,0 +1,21 @@
+[package]
+name = "waku-taskbar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+waku-foundation = { path = "../foundation" }
+waku-settings = { path = "../settings" }
+waku-platform = { path = "../platform" }
+waku-desktop = { path = "../desktop" }
+waku-shell = { path = "../shell" }
+waku-monitor = { path = "../monitor" }
+waku-i18n = { path = "../i18n" }
+base64.workspace = true
+png.workspace = true
+serde_json.workspace = true
+winreg.workspace = true
+# UI Automation for the free stretch of Windows' own taskbar.
+windows.workspace = true

@@ -27,12 +27,11 @@
 // tried first.
 use crate::Shared;
 
-// On Windows its parts are in win/ (listed in win/mod.rs); elsewhere none of
-// it does anything (imp below).
+// Only the bridge to her windows lives here. Windows owns the native loop.
 #[cfg(windows)]
-mod win;
+mod host;
 #[cfg(windows)]
-use win as imp;
+use waku_taskbar::win as imp;
 
 #[cfg(not(windows))]
 mod imp {
@@ -102,7 +101,6 @@ mod imp {
         false
     }
     pub fn watch_presses(_on: bool) {}
-    pub fn note(_line: &str) {}
     pub fn hold_still(_secs: u64) -> bool {
         false
     }
@@ -127,10 +125,7 @@ mod imp {
     }
 }
 
-pub use imp::{claim, close_flyout, hold_still, dock_badges, dock_thumbs, dock_thumbs_over, drop_dock_host, make_dock_host, thumbs_on_top, end_task_on, explorer_room, give_back, handing_back, is_up, keys_now, recycle_bin, set_edge, start_open, look_for_other, look_now, look_value, note, paper_set, resend, strip_moved, strip_picture, take, waiting, wake, windows_now, work_area_bottom, work_area_rect};
-
-#[cfg(windows)]
-use waku_shell::taskbar::{resize, set_on};
+pub use imp::{claim, close_flyout, hold_still, dock_badges, dock_thumbs, dock_thumbs_over, drop_dock_host, make_dock_host, thumbs_on_top, end_task_on, explorer_room, give_back, handing_back, is_up, keys_now, recycle_bin, set_edge, start_open, look_for_other, look_now, look_value, paper_set, resend, strip_moved, strip_picture, take, waiting, wake, windows_now, work_area_bottom, work_area_rect};
 
 // At start: Windows' taskbar left put away by a run that is gone (its guard
 // gone too) is given back.
@@ -159,7 +154,7 @@ pub fn recover(sh: &Shared) {
 #[tauri::command]
 pub fn taskbar_tray(app: tauri::AppHandle, key: u64, press: String) -> bool {
     let sh = crate::shared(&app);
-    imp::press(&sh, key, &press, crate::island::hwnd(&sh))
+    imp::press(sh.as_ref(), key, &press, crate::island::hwnd(&sh))
 }
 
 #[tauri::command]
@@ -252,7 +247,8 @@ pub async fn taskbar_held() -> serde_json::Value {
 // reaches the keys' hook (winkeys.rs pause).
 #[tauri::command]
 pub fn taskbar_keys_pause() {
-    crate::winkeys::pause();
+    #[cfg(windows)]
+    waku_taskbar::pause();
 }
 
 // Shift and a right press on a program's button: its window's own menu, or
@@ -326,11 +322,8 @@ pub fn thumbs(who: u8, items: Vec<(isize, (i32, i32, i32, i32))>) {
 // or another of its windows), pin, unpin.
 #[tauri::command]
 pub async fn taskbar_app(app: tauri::AppHandle, path: String, what: String, id: Option<String>) -> bool {
-    imp::app(&crate::shared(&app), &what, &path, id.as_deref().filter(|s| !s.is_empty()))
+    imp::app(crate::shared(&app).as_ref(), &what, &path, id.as_deref().filter(|s| !s.is_empty()))
 }
-
-// The same from the keys: Win+digit, Win+Shift+digit (winkeys.rs).
-pub use imp::app;
 
 // Files dropped on her taskbar or the dock (a program, a shortcut to one,
 // from the desktop or File Explorer): each pinned, as Windows' own taskbar
@@ -359,7 +352,7 @@ pub async fn taskbar_pin_files(app: tauri::AppHandle, paths: Vec<String>) -> usi
         if there {
             continue;
         }
-        if imp::app(&sh, "pin", target, id) {
+        if imp::app(sh.as_ref(), "pin", target, id) {
             pinned += 1;
             sh.log(&format!("taskbar: {} pinned, dropped on it", crate::crash::private(pin["name"].as_str().unwrap_or(""))));
         }

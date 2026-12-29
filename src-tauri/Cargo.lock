@@ -4512,6 +4512,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-taskbar"
+version = "0.4.5"
+dependencies = [
+ "base64 0.22.1",
+ "png 0.17.16",
+ "serde_json",
+ "waku-desktop",
+ "waku-foundation",
+ "waku-i18n",
+ "waku-monitor",
+ "waku-platform",
+ "waku-settings",
+ "waku-shell",
+ "windows",
+ "winreg",
+]
+
+[[package]]
 name = "waku-widgets"
 version = "0.4.5"
 dependencies = [
@@ -4524,12 +4542,10 @@ version = "0.4.5"
 dependencies = [
  "agent-core",
  "agent-hub",
- "base64 0.22.1",
  "block2",
  "libc",
  "objc2",
  "objc2-foundation",
- "png 0.17.16",
  "serde",
  "serde_json",
  "tauri",
@@ -4555,9 +4571,9 @@ dependencies = [
  "waku-runtime",
  "waku-settings",
  "waku-shell",
+ "waku-taskbar",
  "waku-widgets",
  "webview2-com",
- "windows",
  "windows-core",
  "winreg",
 ]

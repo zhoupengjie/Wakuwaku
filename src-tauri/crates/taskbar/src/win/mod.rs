@@ -15,18 +15,18 @@
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
-use std::sync::{Arc};
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::{json, Value};
-use tauri::{Emitter, Manager};
+use crate::{Delivery, Event, Host};
 
 use crate::appbar::Edge;
 use crate::systray::{self, Press};
-use crate::{shell, tasks, wallpaper, Shared};
-use crate::agents::jump;
+use crate::{shell, tasks, wallpaper};
+use waku_platform::jump;
 use crate::lock::Lock;
 use crate::win32::{BitmapInfoHeader, Hwnd, Input, InputUnion, KeybdInput, MonitorInfo, Msg, Point, Rect, WndClassExW, BitBlt, CoTaskMemFree, CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, CreateWindowExW, DefWindowProcW, DeleteDC, DeleteObject, DestroyWindow, DispatchMessageW, GetClassNameW, GetCursorPos, GetDC, GetMessageW, GetModuleHandleW, GetMonitorInfoW, GetSystemMetrics, IsWindowVisible, KillTimer, MonitorFromPoint, MonitorFromWindow, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW, ReleaseDC, SelectObject, SendInput, SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWinEventHook, SetWindowPos, ShowWindow, SystemParametersInfoW, TranslateMessage, UnhookWinEvent};
 
@@ -164,15 +164,15 @@ use thread::{OURS, TICKS};
 use thumbs::THUMB_HOST;
 use tray::{ASK_AT, LAST_ASK, SENT};
 use work::PLACE;
-// Her Shared, for the threads here: only ever cloned out (sh()), so taken
+// Her host, for the threads here: only ever cloned out (sh()), so taken
 // inside any lock and nothing inside it.
-static SH: Lock<Option<Arc<Shared>>> = Lock::ranked("taskbar::win::SH", crate::lock::LEAF, None);
+static SH: Lock<Option<Arc<dyn Host>>> = Lock::ranked("taskbar::win::SH", crate::lock::LEAF, None);
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn sh() -> Option<Arc<Shared>> {
+fn sh() -> Option<Arc<dyn Host>> {
     SH.lock().unwrap().clone()
 }
 
@@ -198,7 +198,7 @@ fn work_area() -> Rect {
 // answer (shell.rs HangBack): left up till the guard takes its mark away
 // as she answers again.
 fn shown_for_hang() -> bool {
-    sh().is_some_and(|sh| shell::shown_for_hang(&sh.dir.join("taskbar.json")))
+    sh().is_some_and(|sh| shell::shown_for_hang(&sh.dir().join("taskbar.json")))
 }
 
 fn work_bottom() -> i32 {

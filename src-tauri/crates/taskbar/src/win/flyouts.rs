@@ -163,7 +163,7 @@ pub(super) fn over_desktop() {
         for wait in [0, 300, 500] {
             std::thread::sleep(Duration::from_millis(wait));
             if let Some(sh) = sh() {
-                raise_own_with_thumbs(&sh);
+                raise_own_with_thumbs(sh.as_ref());
             }
         }
         RAISING.store(false, Ordering::SeqCst);
@@ -179,9 +179,7 @@ pub(super) fn start_seen(open: bool) {
     }
     log(&format!("Windows' Start {}; in front: {}", if open { "open" } else { "closed" }, crate::fullscreen::front()));
     if let Some(sh) = sh() {
-        let _ = sh.app.emit_to("island", "taskbar:start", json!({ "open": open }));
-        // Split: Start is in the dock, which comes up while it is open (bars.rs).
-        crate::bars::start_seen(&sh, open);
+        sh.publish(Event::Start(open));
     }
 }
 

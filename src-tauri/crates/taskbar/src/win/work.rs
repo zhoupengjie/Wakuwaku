@@ -134,7 +134,7 @@ pub(super) fn strip_moved_here() {
         // icons as they were (icons.rs).
         if let Some(sh) = sh() {
             std::thread::spawn(move || {
-                for line in crate::icons::given_back(&sh.dir) {
+                for line in crate::icons::given_back(sh.dir()) {
                     sh.log(&line);
                 }
             });
@@ -154,7 +154,7 @@ pub(super) fn strip_moved_here() {
 // here).
 pub(super) fn take_strip_again() {
     if let Some(sh) = sh() {
-        std::thread::spawn(move || crate::island::take_strip_again(&sh));
+        std::thread::spawn(move || sh.take_strip_again());
     }
 }
 
@@ -165,7 +165,7 @@ pub(super) fn icons_out(strip: (i32, i32, i32, i32), edge: Edge) {
     let Some(sh) = sh() else { return };
     std::thread::spawn(move || {
         let log = sh.clone();
-        crate::icons::strip_taken(&sh.dir, strip, edge.word(), move |line| log.log(&line));
+        crate::icons::strip_taken(sh.dir(), strip, edge.word(), move |line| log.log(&line));
     });
 }
 
@@ -294,7 +294,7 @@ pub(super) fn keep_under_bar(hwnd: isize, moved: bool) {
     // build, 2026-11-04; its own popups are the flyouts).
     let popup = p.tool && !p.program.eq_ignore_ascii_case("explorer.exe") && r - l < mw / 2 && b - t >= (24.0 * sf) as i32;
     let wants = if flyout { b > my + mh * 2 / 3 && b - t < mh * 3 / 4 } else { popup && t < bar && b > strip.1 && b - t < mh / 2 && crate::systray::holders().contains(&p.pid) };
-    if !wants || crate::pet::any_down() == Some(true) {
+    if !wants || waku_platform::mouse::any_down() == Some(true) {
         return;
     }
     let times = with_work(|w| {
@@ -410,7 +410,7 @@ pub(super) fn keep_work(eager: bool) {
             // Explorer left her bar out: its place told again first
             // (island/ reclaim_bar), Explorer then counting it, the work
             // area set by Explorer itself; set here too, should it not.
-            let told = if reaches { sh().and_then(|sh| crate::island::reclaim_bar(&sh)) } else { None };
+            let told = if reaches { sh().and_then(|sh| sh.reclaim_bar()) } else { None };
             let counted = match (told, strip) {
                 (Some(_), Some(s)) => format!("; the bar's place told again, Explorer {}", if edge.reaches(xywh_of(&work_area()), s) { "still leaving it out" } else { "counting it now" }),
                 _ => String::new(),
@@ -430,6 +430,6 @@ pub(super) fn keep_work(eager: bool) {
     // The other displays' work areas: clear of her strips there, and
     // whole where there is none (bars.rs).
     if let Some(sh) = sh() {
-        crate::bars::keep_work(&sh, eager);
+        sh.keep_work(eager);
     }
 }

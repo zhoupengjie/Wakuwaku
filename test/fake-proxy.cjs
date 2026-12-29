@@ -1,5 +1,5 @@
 // A small proxy on 127.0.0.1 for trying the pet's mail through one
-// (src-tauri/src/mail/proxy.rs) without Clash or v2rayN: one port that
+// (src-tauri/crates/mail/src/proxy.rs) without Clash or v2rayN: one port that
 // speaks HTTP CONNECT and SOCKS5 both, as Clash's mixed port does.
 //
 //   node test/fake-proxy.cjs [--port 17890] [--map <name>=<host>:<port>,…]

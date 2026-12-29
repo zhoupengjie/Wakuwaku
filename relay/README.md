@@ -11,7 +11,7 @@
 
 一个发不出去就换另一个；两个都发不出去，报告留在用户电脑上，下次启动或 6 小时后再试。
 
-两个都部署好以后，把两个地址告诉 Claude，填进 `src-tauri/src/crash.rs` 的 `GITHUB_RELAY` 和 `GITEE_RELAY`，发一个新版本，报告才会真的发出去。地址是空的时候，宠物只在本地记录崩溃，不会问，也不会发。
+两个都部署好以后，把两个地址告诉 Claude，填进 `src-tauri/crates/maintenance/src/crash.rs` 的 `GITHUB_RELAY` 和 `GITEE_RELAY`，发一个新版本，报告才会真的发出去。地址是空的时候，宠物只在本地记录崩溃，不会问，也不会发。
 
 中转每次收到报告，会检查这些：
 

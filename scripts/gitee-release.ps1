@@ -4,7 +4,7 @@
 # GitHub's release (or given) and checked by GitHub's SHA-256; and
 # <exe>.sha256 beside it, put up after the exe: the updater takes a release
 # on Gitee as there once its .sha256 is, and checks by it when GitHub gives
-# no SHA-256 (src-tauri/src/updates.rs). Then the exe downloaded back from
+# no SHA-256 (src-tauri/crates/maintenance/src/updates.rs). Then the exe downloaded back from
 # Gitee, as the updater does it (no account, no API), and checked again.
 #
 #   $env:GITEE_TOKEN = '<a Gitee private token, scope projects>'

@@ -1,5 +1,5 @@
 // A LibreHardwareMonitor Remote Web Server on 127.0.0.1, for trying the
-// monitor's hardware sensors (src-tauri/src/lhm.rs) without LHM installed:
+// monitor's hardware sensors (src-tauri/crates/monitor/src/lhm.rs) without LHM installed:
 // GET /data.json answers test/fixtures/lhm/data.json (an AMD desktop with an
 // NVIDIA card), its values moving a little each time, as a running LHM's do,
 // in the shape LHM 0.9.6 sends it (HttpServer.cs at its tag): no Version, its

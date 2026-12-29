@@ -26,7 +26,7 @@
 // A Worker's bindings, both optional: CRASH (a KV namespace: the counts, and
 // which issue each crash has), PER_IP (a rate limit: 5 a minute per address).
 //
-// A report is what crash.rs makes (src-tauri/src/crash.rs): every field is
+// A report is what crash.rs makes (src-tauri/crates/maintenance/src/crash.rs): every field is
 // checked by check() and anything else refused. Its free text (where, the
 // message, the log) is scrubbed again (scrub()) and goes into code blocks.
 // The same crash is the same signature (signature()): its kind and where (a

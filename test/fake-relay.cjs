@@ -1,5 +1,5 @@
 // A crash relay on 127.0.0.1 for trying the pet's crash reports without
-// sending anything anywhere (src-tauri/src/crash.rs): relay/relay.js's own
+// sending anything anywhere (src-tauri/crates/maintenance/src/crash.rs): relay/relay.js's own
 // handle(), its issues kept in memory instead of on GitHub or Gitee.
 //
 //   node test/fake-relay.cjs [--port 47391]

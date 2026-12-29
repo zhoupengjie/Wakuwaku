@@ -51,7 +51,7 @@ const KINDS = Object.keys(LIMITS)
 // mail-thunderbird…).
 const RESERVED = ['weather', 'stock', 'pomodoro', 'countdown', 'stretch', 'ci', 'devserver', 'calendar', 'media', 'monitor', 'today', 'tokens', 'waku']
 const isReserved = id => RESERVED.includes(id) || id.startsWith('mail')
-// Her icons (src-tauri/src/widgets.rs ICONS). One not in the list is drawn as
+// Her icons (src-tauri/crates/widgets/src/lib.rs ICONS). One not in the list is drawn as
 // the name's first letter, so it is only a warning.
 const ICONS = ['cpu', 'weather', 'note', 'calendar', 'bell', 'stock', 'today', 'clock', 'mail', 'music', 'code', 'star', 'dot', 'chart', 'battery', 'timer', 'flag', 'server',
   'check', 'terminal', 'coin', 'gauge', 'memory', 'down', 'up', 'bolt']
@@ -97,7 +97,7 @@ function crc32(buf) {
 // --- Paths ---------------------------------------------------------------------
 
 // A name in a zip as a path inside the package, as her extractor takes one
-// (src-tauri/src/lhm_setup.rs zip::safe): backslashes as slashes; no leading
+// (src-tauri/crates/assets/src/zip.rs safe): backslashes as slashes; no leading
 // slash, no drive; no part empty, "." or ".."; none with a stream (:), a
 // letter Windows refuses, a device's name (CON, NUL, COM1…), nor ending in a
 // dot or a space. Its parts, or why not.
@@ -585,7 +585,7 @@ function checkPermissions(p, errors, warnings) {
 // widget.sample: what its widget would say, in the POST /widget format
 // (label, value, color, icon, private, detail), for the market's page to
 // draw its cards with her own templates before it is installed. Checked as
-// she takes a widget (src-tauri/src/widgets.rs made, detail_of): a field of
+// she takes a widget (src-tauri/crates/widgets/src/lib.rs made, detail_of): a field of
 // the wrong kind is an error; what she would drop or cut is said; 4 KB of
 // JSON at most.
 const SAMPLE_FIELDS = ['label', 'value', 'color', 'icon', 'private', 'detail']

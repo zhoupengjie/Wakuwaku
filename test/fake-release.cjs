@@ -1,5 +1,5 @@
 // A GitHub and a Gitee on 127.0.0.1 for trying the pet's updates without
-// publishing anything (src-tauri/src/updates.rs): GitHub's latest release
+// publishing anything (src-tauri/crates/maintenance/src/updates.rs): GitHub's latest release
 // as its API gives it; Gitee as the pet reads it without its API, its tags
 // as git lists them (/gitee.git/info/refs) and its release's files where
 // Gitee keeps them (/gitee/releases/download/<tag>/<file>), sent on to its

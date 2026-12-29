@@ -184,7 +184,7 @@ pub fn snapshot(sh: &Shared) -> Value {
         "packs": crate::packs::view(sh, &packs, &paper),
         "version": sh.app.package_info().version.to_string(),
         // Her updates: this version, the latest, an update under way (updates.rs).
-        "update": crate::updates::view(&sh),
+        "update": crate::updates::view(sh),
         // Her crash reports: as set, those waiting, the last sent (crash.rs).
         "crash": crate::crash::view(sh),
         "fullscreenAvailable": fullscreen::AVAILABLE,
@@ -552,7 +552,7 @@ pub async fn settings_update(app: AppHandle, what: String) -> Value {
             // Its "looking" shown at once.
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        "page" => crate::updates::open_page(&sh),
+        "page" => crate::updates::open_page(sh.as_ref()),
         "update" => crate::updates::update_now(&sh),
         _ => {}
     }
@@ -592,7 +592,7 @@ pub async fn settings_crash(app: AppHandle, what: String) -> Value {
         "no" => crate::crash::answer(&sh, false),
         "send" => crate::crash::send_now(&sh),
         "open" => {
-            if let Some(url) = crate::crash::open_last(&sh) {
+            if let Some(url) = crate::crash::open_last(sh.as_ref()) {
                 crate::agents::jump::open_url(&url);
             }
         }

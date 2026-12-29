@@ -6,9 +6,8 @@
 use std::ffi::c_void;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
-use crate::Shared;
 use crate::win32::{Hwnd, CloseHandle, CreateFileW, EnumWindows, GetClassNameW, GetCurrentProcess, GetCurrentThreadId, GetProcAddress, GetWindowThreadProcessId, LoadLibraryExW, OpenProcess, TerminateProcess};
 
 #[repr(C)]
@@ -501,41 +500,5 @@ pub fn webview_version() -> Option<String> {
     places.iter().find_map(|(root, path)| {
         let v: String = RegKey::predef(*root).open_subkey(path).ok()?.get_value("pv").ok()?;
         (v.chars().all(|c| c.is_ascii_digit() || c == '.') && !v.is_empty() && v != "0.0.0.0").then(|| v.chars().take(24).collect())
-    })
-}
-
-// One of WebView2's processes gone, for this window: told (crash.rs
-// webview_failed), and its page loaded again when that says so.
-pub fn watch(sh: &Arc<Shared>, window: &tauri::WebviewWindow) -> tauri::Result<()> {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2ProcessFailedEventArgs2, COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_REASON};
-    use webview2_com::ProcessFailedEventHandler;
-    use windows_core::Interface;
-
-    let label = window.label().to_string();
-    let sh = sh.clone();
-    window.with_webview(move |view| {
-        // SAFETY: WebView2's own objects, on its thread, as it hands them.
-        unsafe {
-            let Ok(core) = view.controller().CoreWebView2() else { return };
-            let handler = ProcessFailedEventHandler::create(Box::new(move |webview, args| {
-                let Some(args) = args else { return Ok(()) };
-                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-                args.ProcessFailedKind(&mut kind)?;
-                let mut reason = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
-                let mut code = 0i32;
-                if let Ok(more) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
-                    let _ = more.Reason(&mut reason);
-                    let _ = more.ExitCode(&mut code);
-                }
-                if super::webview_failed(&sh, &label, kind.0, reason.0, code) {
-                    if let Some(webview) = webview {
-                        let _ = webview.Reload();
-                    }
-                }
-                Ok(())
-            }));
-            let mut token = 0i64;
-            let _ = core.add_ProcessFailed(&handler, &mut token);
-        }
     })
 }

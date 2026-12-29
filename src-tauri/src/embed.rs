@@ -522,7 +522,7 @@ mod imp {
             if first {
                 sh.log("island: its window is gone with Explorer's taskbar (Explorer started again?): she starts anew");
                 let sh = sh.clone();
-                std::thread::spawn(move || match crate::updates::start_again(&sh, "the island's window gone with Explorer's taskbar") {
+                std::thread::spawn(move || match crate::updates::start_again(sh.as_ref(), "the island's window gone with Explorer's taskbar") {
                     Ok(()) => sh.quit(crate::data::Quit::Wakeable, "her restart, the island's window gone with Explorer's taskbar"),
                     Err(e) => sh.log(&format!("island: could not start anew: {e}")),
                 });

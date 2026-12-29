@@ -1,0 +1,22 @@
+[package]
+name = "waku-maintenance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+sys-locale.workspace = true
+waku-foundation = { path = "../foundation" }
+waku-settings = { path = "../settings" }
+waku-network = { path = "../network" }
+waku-platform = { path = "../platform" }
+waku-shell = { path = "../shell" }
+waku-runtime = { path = "../runtime" }
+waku-i18n = { path = "../i18n" }
+serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

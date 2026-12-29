@@ -163,6 +163,10 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/preferences.rs  设置变更校验、布局与跨服务刷新判定
       src/plugins.rs      内置和第三方插件目录、归属查询和设置清理
       src/widgets.rs      组件发布、可见性、提醒和每日计数
+    maintenance/          启动、崩溃恢复和应用更新，包括守护进程里的逻辑
+      src/updates.rs      软件更新：看 GitHub 和 Gitee 的最新发布、在岛上提示、下载校验替换并重启
+      src/starts.rs       启动来源和 Hook 唤醒规则
+      src/crash.rs        崩溃报告：panic 钩子、未处理异常过滤器、守护进程看退出码、WebView2 进程挂掉；常开的尾日志、脱敏（redact.rs）、问一次、发到中转
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
@@ -193,8 +197,7 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       win/presses.rs      列表开着时看别处的点击（低级鼠标钩子），点外面就关
       win/apps.rs         按应用 id 向 shell 要应用的名字和图标
     pins.rs               第一次启动时读 Windows 自己任务栏的固定项（只读一次，不写回）
-    updates.rs            软件更新：看 GitHub 和 Gitee 的最新发布、在岛上提示、下载校验替换并重启
-    crash.rs, crash/      崩溃报告：panic 钩子、未处理异常过滤器、守护进程看退出码、WebView2 进程挂掉；常开的尾日志、脱敏（redact.rs）、问一次、发到中转
+    crash.rs              WebView2 故障回调和维护服务的桌面操作
     settings.rs           设置看到的快照、校验后的设置补丁（每个键的校验在 config.rs 的声明里，这里是其中有结构的那些校验函数）、设置的各个命令
     screen.rs             各个显示器的工作区、设备名（\\.\DISPLAY1）和标识（设置 homeDisplay 用它记她在哪块屏）
     lhm_setup.rs          监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务

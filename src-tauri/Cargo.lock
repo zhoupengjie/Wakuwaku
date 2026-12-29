@@ -4374,6 +4374,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-maintenance"
+version = "0.4.5"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "sys-locale",
+ "ureq",
+ "waku-foundation",
+ "waku-i18n",
+ "waku-network",
+ "waku-platform",
+ "waku-runtime",
+ "waku-settings",
+ "waku-shell",
+ "winreg",
+]
+
+[[package]]
 name = "waku-monitor"
 version = "0.4.5"
 dependencies = [
@@ -4511,6 +4529,7 @@ dependencies = [
  "waku-foundation",
  "waku-i18n",
  "waku-mail",
+ "waku-maintenance",
  "waku-monitor",
  "waku-network",
  "waku-platform",

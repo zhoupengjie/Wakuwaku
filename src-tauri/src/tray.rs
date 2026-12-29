@@ -253,7 +253,7 @@ pub fn on_menu(sh: &Arc<Shared>, id: &str) {
         // went (crash.rs); off this thread, as it waits for it.
         "restart" => {
             let sh = sh.clone();
-            std::thread::spawn(move || match crate::updates::start_again(&sh, "her menu's Restart") {
+            std::thread::spawn(move || match crate::updates::start_again(sh.as_ref(), "her menu's Restart") {
                 Ok(()) => sh.quit(crate::data::Quit::Wakeable, "her menu's Restart"),
                 Err(e) => sh.log(&format!("could not start anew: {e}")),
             });

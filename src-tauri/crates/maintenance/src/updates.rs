@@ -44,7 +44,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::proxy::{Answer, Miss};
-use crate::Shared;
+use crate::Host;
 use crate::lock::Lock;
 
 const GITHUB_LATEST: &str = "https://api.github.com/repos/zhoupengjie/Wakuwaku/releases/latest";
@@ -189,7 +189,7 @@ pub(crate) fn in_china() -> bool {
 }
 
 // Gitee first: as set (updateFrom), or by itself in China.
-pub(crate) fn gitee_first(sh: &Shared) -> bool {
+pub fn gitee_first(sh: &impl Host) -> bool {
     match sh.config().update_from.as_deref() {
         Some("gitee") => true,
         Some("github") => false,
@@ -338,7 +338,7 @@ fn fetch(source: Source, url: &str) -> Result<Option<Found>, String> {
 
 // Both places looked at together, and the newest of what they say. Neither
 // answering is an error; one not, only said in the log.
-fn fetch_latest(sh: &Shared) -> Result<Option<Release>, String> {
+fn fetch_latest(sh: &impl Host) -> Result<Option<Release>, String> {
     let asked = endpoints();
     let got: Vec<(Source, Result<Option<Found>, String>)> = std::thread::scope(|s| {
         let looks: Vec<_> = asked.iter().map(|(source, url)| (*source, s.spawn(move || fetch(*source, url)))).collect();
@@ -370,7 +370,7 @@ fn places(r: &Release) -> String {
 }
 
 // Looked at now (one look at a time); told on the island if newer.
-pub fn check_now(sh: &Arc<Shared>) {
+pub fn check_now(sh: &Arc<impl Host>) {
     {
         let mut s = STATE.lock().unwrap();
         if s.checking {
@@ -379,7 +379,7 @@ pub fn check_now(sh: &Arc<Shared>) {
         s.checking = true;
     }
     sh.push_settings();
-    let got = fetch_latest(sh);
+    let got = fetch_latest(sh.as_ref());
     let now = crate::now_ms();
     {
         let mut s = STATE.lock().unwrap();
@@ -423,8 +423,8 @@ pub fn check_now(sh: &Arc<Shared>) {
 // A newer one told on the island, once for each, and an update that did
 // not last, once (before anything else): only while she is in sight and
 // no session needs you (else at a later look).
-fn tell(sh: &Arc<Shared>) {
-    if !sh.is_visible() || sh.services.runtime.sessions.wants_you() {
+fn tell(sh: &Arc<impl Host>) {
+    if !sh.is_visible() || sh.runtime().sessions.wants_you() {
         return;
     }
     let lang = sh.lang();
@@ -451,7 +451,7 @@ fn tell(sh: &Arc<Shared>) {
 // look is due, or a newer one waits to be told). Her name taken back
 // (take_name_back): told on the island a few seconds in, once her pages
 // are up.
-pub fn start(sh: &Arc<Shared>) {
+pub fn start(sh: &Arc<impl Host>) {
     if let Some((pid, told)) = AFTER.lock().unwrap().clone() {
         match told {
             Ok(()) => sh.log(&format!("update: v{} up, after pid {pid} ended (told it she was up)", current())),
@@ -469,7 +469,7 @@ pub fn start(sh: &Arc<Shared>) {
         });
     }
     // A download cut off (she quit in the middle of it): its .part gone.
-    for entry in std::fs::read_dir(&sh.dir).into_iter().flatten().flatten() {
+    for entry in std::fs::read_dir(sh.dir()).into_iter().flatten().flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with("update-v") && name.ends_with(".exe.part") && std::fs::remove_file(entry.path()).is_ok() {
             sh.log(&format!("update: {name}, left by a download cut off, removed"));
@@ -478,7 +478,7 @@ pub fn start(sh: &Arc<Shared>) {
     let tidy = sh.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(60));
-        remove_old(&tidy);
+        remove_old(tidy.as_ref());
     });
     if !may_update() {
         sh.log("update: run from the source tree: not looked for");
@@ -501,7 +501,7 @@ pub fn start(sh: &Arc<Shared>) {
 
 // For the settings: this version, the latest (its page the preferred
 // place's), and how an update goes.
-pub fn view(sh: &Shared) -> Value {
+pub fn view(sh: &impl Host) -> Value {
     let first = gitee_first(sh);
     let s = STATE.lock().unwrap();
     let latest = s.latest.as_ref().map(|r| {
@@ -530,19 +530,19 @@ pub fn view(sh: &Shared) -> Value {
 
 // The latest release's page, opened: the preferred place's (only GitHub's
 // or Gitee's, unless a test's).
-pub fn open_page(sh: &Shared) {
+pub fn open_page(sh: &impl Host) {
     let first = gitee_first(sh);
     let page = STATE.lock().unwrap().latest.as_ref().map(|r| r.page(first)).unwrap_or_default();
     if page.is_empty() || !allowed(&page) {
         return;
     }
-    if !crate::agents::jump::open_url(&page) {
+    if !waku_platform::jump::open_url(&page) {
         sh.log(&format!("update: could not open {page}"));
     }
 }
 
 // The person said Update: off on its own thread.
-pub fn update_now(sh: &Arc<Shared>) {
+pub fn update_now(sh: &Arc<impl Host>) {
     let release = {
         let mut s = STATE.lock().unwrap();
         if s.stage.is_some() {
@@ -573,12 +573,12 @@ pub fn update_now(sh: &Arc<Shared>) {
     });
 }
 
-fn stage(sh: &Shared, stage: &'static str) {
+fn stage(sh: &impl Host, stage: &'static str) {
     STATE.lock().unwrap().stage = Some(stage);
     sh.push_settings();
 }
 
-fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
+fn install(sh: &Arc<impl Host>, r: &Release) -> Result<(), Value> {
     if !may_update() {
         return Err(error("source", ""));
     }
@@ -586,8 +586,8 @@ fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
         return Err(error("mismatch", r.version.clone()));
     }
     let digest = r.digest.as_deref().ok_or_else(|| error("noDigest", ""))?;
-    let exes: Vec<(Source, &str, u64)> = r.ordered(gitee_first(sh)).into_iter().filter_map(|f| Some((f.source, f.exe.as_deref()?, f.size))).collect();
-    let part = sh.dir.join(format!("update-v{}.exe.part", r.version));
+    let exes: Vec<(Source, &str, u64)> = r.ordered(gitee_first(sh.as_ref())).into_iter().filter_map(|f| Some((f.source, f.exe.as_deref()?, f.size))).collect();
+    let part = sh.dir().join(format!("update-v{}.exe.part", r.version));
     // From the place preferred; the other should that fail.
     let mut failed = error("noExe", "");
     let mut done = false;
@@ -604,7 +604,7 @@ fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
             s.total = size;
         }
         sh.push_settings();
-        let (got, how) = match download(sh, url, &part) {
+        let (got, how) = match download(sh.as_ref(), url, &part) {
             Ok(got) => got,
             Err(e) => {
                 let _ = std::fs::remove_file(&part);
@@ -613,7 +613,7 @@ fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
                 continue;
             }
         };
-        stage(sh, "verify");
+        stage(sh.as_ref(), "verify");
         if got == digest {
             sh.log(&format!("update: v{} downloaded from {} ({how}), its SHA-256 as given", r.version, source.name()));
             done = true;
@@ -628,34 +628,34 @@ fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
     }
     // A prompt waiting for an answer: answered first (the new one would
     // not have it).
-    if !sh.services.runtime.prompts.agents_empty() {
-        stage(sh, "waiting");
+    if !sh.runtime().prompts.agents_empty() {
+        stage(sh.as_ref(), "waiting");
         sh.log("update: a prompt is open: waiting for its answer");
-        while !sh.services.runtime.prompts.agents_empty() {
+        while !sh.runtime().prompts.agents_empty() {
             std::thread::sleep(Duration::from_secs(1));
         }
     }
-    stage(sh, "restart");
+    stage(sh.as_ref(), "restart");
     let exe = replace(&part).map_err(|e| {
         let _ = std::fs::remove_file(&part);
         error("replace", e)
     })?;
     sh.log(&format!("update: v{} in place of v{} ({}), hers kept as {}", r.version, current(), exe.display(), old_path(&exe).display()));
-    write_note(sh, &r.version, &exe);
+    write_note(sh.as_ref(), &r.version, &exe);
     let by = format!("her update from v{} (pid {})", current(), std::process::id());
-    match hand_over(sh, &exe, &r.version, &by) {
+    match hand_over(sh.as_ref(), &exe, &r.version, &by) {
         Ok(()) => {
             sh.log(&format!("update: v{} up; she quits for it", r.version));
             sh.quit(crate::data::Quit::Wakeable, "an update's handover");
             Ok(())
         }
         Err(Failed::Start(e)) => {
-            put_back(sh, &exe);
+            put_back(sh.as_ref(), &exe);
             Err(error("start", e))
         }
         Err(Failed::Lost(why)) => {
             sh.log(&format!("update: v{} did not last ({why}); she stays", r.version));
-            put_back(sh, &exe);
+            put_back(sh.as_ref(), &exe);
             *BLOCKED.lock().unwrap() = Some(r.version.clone());
             Err(error("blocked", r.version.clone()))
         }
@@ -676,7 +676,7 @@ enum Failed {
 // WORD_WAIT, it is ended if it still runs: an antivirus ends what it takes
 // for a dropper, and takes its exe away, in its first moments. `by`: what
 // started it, for its log (starts.rs).
-fn hand_over(sh: &Shared, exe: &Path, version: &str, by: &str) -> Result<(), Failed> {
+fn hand_over(sh: &impl Host, exe: &Path, version: &str, by: &str) -> Result<(), Failed> {
     *HEARD.lock().unwrap() = None;
     let me = std::process::id().to_string();
     // Refused by Windows for a virus (ERROR_VIRUS_INFECTED, _DELETED: an
@@ -730,7 +730,7 @@ pub fn heard(pid: u32, version: &str) {
 
 // Hers back where it was, and what is left of the new one gone; should the
 // rename fail, she runs on as <name>.old.exe, and says so (data::exe).
-fn put_back(sh: &Shared, exe: &Path) {
+fn put_back(sh: &impl Host, exe: &Path) {
     let old = old_path(exe);
     match std::fs::remove_file(exe) {
         Ok(()) => sh.log(&format!("update: {} removed", exe.display())),
@@ -744,13 +744,13 @@ fn put_back(sh: &Shared, exe: &Path) {
             crate::data::exe_moved(old);
         }
     }
-    let _ = std::fs::remove_file(sh.dir.join(NOTE));
+    let _ = std::fs::remove_file(sh.dir().join(NOTE));
 }
 
 // The note of an update under way: what it put where.
-fn write_note(sh: &Shared, version: &str, exe: &Path) {
+fn write_note(sh: &impl Host, version: &str, exe: &Path) {
     let note = json!({ "from": current(), "to": version, "exe": exe, "old": old_path(exe), "at": crate::now_ms() });
-    if let Err(e) = std::fs::write(sh.dir.join(NOTE), note.to_string()) {
+    if let Err(e) = std::fs::write(sh.dir().join(NOTE), note.to_string()) {
         sh.log(&format!("update: could not write {NOTE}: {e}"));
     }
 }
@@ -803,7 +803,7 @@ pub fn take_name_back(dir: &Path) {
 // turn (proxy::web_ways); the only one tried again once, three seconds on,
 // should it fail before the download began (a connection that did not
 // come, as one straight through a VPN's TUN may not).
-fn download(sh: &Shared, url: &str, to: &Path) -> Result<(String, String), String> {
+fn download(sh: &impl Host, url: &str, to: &Path) -> Result<(String, String), String> {
     let ways = crate::proxy::web_ways(url);
     let tries = if ways.len() == 1 { 2 } else { ways.len() };
     let mut failed: Vec<String> = Vec::new();
@@ -833,7 +833,7 @@ fn download(sh: &Shared, url: &str, to: &Path) -> Result<(String, String), Strin
 }
 
 // One way; Err: what went wrong, and whether the download had begun (an answer came).
-fn download_way(sh: &Shared, way: &crate::proxy::Way, url: &str, to: &Path) -> Result<(String, String), (String, bool)> {
+fn download_way(sh: &impl Host, way: &crate::proxy::Way, url: &str, to: &Path) -> Result<(String, String), (String, bool)> {
     let mut a = match get_way(way, url, 600, None) {
         Ok(a) => a,
         Err(None) => return Err((format!("{}: not there (404)", crate::proxy::host_of(url).unwrap_or_default()), false)),
@@ -891,7 +891,7 @@ fn replace(part: &Path) -> Result<PathBuf, String> {
 // gone with Explorer's taskbar; her menu's 重启应用); as an update's, she
 // goes only once it is up (hand_over), and stays should it not come up.
 // `why`, for the new one's log.
-pub fn start_again(sh: &Shared, why: &str) -> Result<(), String> {
+pub fn start_again(sh: &impl Host, why: &str) -> Result<(), String> {
     let exe = crate::data::exe().map_err(|e| e.to_string())?;
     let by = format!("her restart, {why} (pid {})", std::process::id());
     hand_over(sh, &exe, current(), &by).map_err(|failed| match failed {
@@ -903,11 +903,11 @@ pub fn start_again(sh: &Shared, why: &str) -> Result<(), String> {
 // the old one's taskbar guard may still have it open a moment), and the
 // update's note with it. Not while an update of hers is under way (her own
 // exe is <name>.old.exe then).
-fn remove_old(sh: &Shared) {
+fn remove_old(sh: &impl Host) {
     if STATE.lock().unwrap().stage.is_some() {
         return;
     }
-    let _ = std::fs::remove_file(sh.dir.join(NOTE));
+    let _ = std::fs::remove_file(sh.dir().join(NOTE));
     let Ok(exe) = crate::data::exe() else { return };
     let old = old_path(&exe);
     for _ in 0..6 {
@@ -988,7 +988,7 @@ mod tests {
     #[test]
     fn one_version_everywhere() {
         let ours = env!("CARGO_PKG_VERSION");
-        for (file, text) in [("tauri.conf.json", include_str!("../tauri.conf.json")), ("plugin.json", include_str!("../../integrations/claude-code/.claude-plugin/plugin.json"))] {
+        for (file, text) in [("tauri.conf.json", include_str!("../../../tauri.conf.json")), ("plugin.json", include_str!("../../../../integrations/claude-code/.claude-plugin/plugin.json"))] {
             let v: serde_json::Value = serde_json::from_str(text).unwrap();
             assert_eq!(v["version"].as_str(), Some(ours), "{file} says another version than Cargo.toml");
         }

@@ -9,13 +9,7 @@
 //                        as the list prints it), then watched for 3 s
 //
 // Icons are not drawn here: each says the size it was taken at.
-// Its locks are lock.rs Locks.
-use waku_foundation::lock;
-// Windows' calls its parts share are win32.rs's.
-#[cfg(windows)]
-use waku_platform::win32;
-#[path = "../src/inputs.rs"]
-mod inputs;
+use waku_platform::inputs;
 
 fn draw(icon: isize, size: i32) -> Option<String> {
     (icon != 0).then(|| format!("<icon at {size} px>"))

@@ -6,3 +6,19 @@ pub mod win32;
 #[cfg(windows)]
 pub mod app_id;
 pub mod jump;
+pub mod credentials;
+pub mod appbar;
+pub mod audio;
+pub mod clock;
+pub mod detach;
+pub mod focus;
+#[cfg(windows)]
+pub mod frameless;
+pub mod icons;
+pub mod inputs;
+pub mod notify;
+pub mod power;
+pub mod pri;
+pub mod scripts;
+pub mod theme;
+pub mod wallpaper;

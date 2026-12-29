@@ -195,22 +195,6 @@ mod imp {
         format!("{on_cpu} of {n} processes {} on the CPU, {on_gpu} {} on the GPU{gpu_said}", if on { "above normal" } else { "normal" }, if on { "high" } else { "normal" })
     }
 
-    // Her pages' memory as WebView2 is to keep it: low while nobody is at
-    // the computer (it may page some out), normal again as someone is; as
-    // WebView2 has it done for an app gone inactive (#14).
-    pub fn webview_memory(window: &tauri::WebviewWindow, low: bool) {
-        use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
-        use windows_core::Interface;
-        let _ = window.with_webview(move |view| {
-            // SAFETY: WebView2's own objects, on its thread, as it hands them.
-            unsafe {
-                if let Ok(core) = view.controller().CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_19>()) {
-                    let _ = core.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
-                }
-            }
-        });
-    }
-
     // The calling thread easy on the power, for good: a loop that only
     // looks at things now and then.
     pub fn thread_eco() -> bool {
@@ -263,10 +247,9 @@ mod imp {
     pub fn brisk(_on: bool) -> String {
         String::new()
     }
-    pub fn webview_memory(_window: &tauri::WebviewWindow, _low: bool) {}
     pub fn idle_ms() -> u64 {
         0
     }
 }
 
-pub use imp::{brisk, idle_ms, process_eco, thread_brisk, thread_eco, webview_eco, webview_memory};
+pub use imp::{brisk, idle_ms, process_eco, thread_brisk, thread_eco, webview_eco};

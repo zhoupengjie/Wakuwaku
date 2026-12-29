@@ -16,7 +16,7 @@ pub fn register(dir: &Path) {
     let icon = dir.join("icon.png");
     if !icon.exists() {
         let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(&icon, include_bytes!("../icons/icon.png"));
+        let _ = std::fs::write(&icon, include_bytes!("../../../icons/icon.png"));
     }
     if let Ok((key, _)) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(format!(r"Software\Classes\AppUserModelId\{APP_ID}")) {
         let _ = key.set_value("DisplayName", &"Wakuwaku");

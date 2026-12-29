@@ -18,11 +18,7 @@
 //   taskbar_spike --restore  give the taskbar back (after a crash)
 //
 // Uses src/appbar.rs and src/shell.rs as the pet will.
-#[path = "../src/appbar.rs"]
-mod appbar;
-#[path = "../src/detach.rs"]
-#[allow(dead_code)]
-mod detach;
+use waku_platform::{appbar, detach};
 #[path = "../src/shell.rs"]
 #[allow(dead_code)]
 mod shell;

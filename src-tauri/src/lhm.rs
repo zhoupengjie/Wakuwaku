@@ -317,10 +317,10 @@ pub fn take_read_now() -> bool {
 pub fn keep_password(mut monitor: Value) -> Value {
     if let Some(typed) = monitor.get("lhmPass").and_then(Value::as_str).map(str::to_string) {
         let kept = if typed.is_empty() {
-            crate::mail::secret::delete_named(SECRET);
+            waku_platform::credentials::delete_named(SECRET);
             false
         } else {
-            crate::mail::secret::write_named(SECRET, &typed).is_ok()
+            waku_platform::credentials::write_named(SECRET, &typed).is_ok()
         };
         SECRET_REV.fetch_add(1, Ordering::SeqCst);
         monitor["lhmPass"] = json!(kept);
@@ -412,7 +412,7 @@ impl Lhm {
             return self.publish(conf);
         }
         if self.with.as_ref() != Some(&with) {
-            self.password = if conf.pass { crate::mail::secret::read_named(SECRET).unwrap_or_default() } else { String::new() };
+            self.password = if conf.pass { waku_platform::credentials::read_named(SECRET).unwrap_or_default() } else { String::new() };
             self.with = Some(with);
         }
         self.asked = Some(Instant::now());

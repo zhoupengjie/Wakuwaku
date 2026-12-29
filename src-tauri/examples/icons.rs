@@ -19,13 +19,7 @@
 //   icons back <l> <t> <r> <b> <dir>
 //                               as given back: the work area set quietly,
 //                               then icons::given_back
-// Its locks are lock.rs Locks.
-use waku_foundation::lock;
-// Windows' calls its parts share are win32.rs's.
-#[cfg(windows)]
-use waku_platform::win32;
-#[path = "../src/icons.rs"]
-mod icons;
+use waku_platform::icons;
 
 #[cfg(windows)]
 fn main() {

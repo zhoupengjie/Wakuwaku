@@ -8,7 +8,7 @@
 
 // A PowerShell string: in single quotes, which PowerShell also takes in
 // their curly forms, each doubled inside.
-pub(crate) fn quote(s: &str) -> String {
+pub fn quote(s: &str) -> String {
     let mut out = String::from("'");
     for c in s.chars() {
         if matches!(c, '\'' | '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}') {
@@ -22,7 +22,7 @@ pub(crate) fn quote(s: &str) -> String {
 
 // A job object that ends every process in it when she ends, however she ends.
 #[cfg(windows)]
-pub(crate) mod job {
+pub mod job {
     #[repr(C)]
     #[derive(Default)]
     struct Basic {
@@ -88,7 +88,7 @@ pub(crate) mod job {
 }
 
 #[cfg(not(windows))]
-pub(crate) mod job {
+pub mod job {
     pub struct Job;
     impl Job {
         pub fn new() -> Option<Job> {

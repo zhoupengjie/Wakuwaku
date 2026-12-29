@@ -4321,12 +4321,17 @@ dependencies = [
 name = "waku-platform"
 version = "0.4.5"
 dependencies = [
+ "block2",
  "core-foundation",
  "libc",
  "objc2",
+ "objc2-foundation",
+ "security-framework",
  "serde_json",
+ "tauri-winrt-notification",
  "waku-foundation",
  "windows-core",
+ "winreg",
 ]
 
 [[package]]
@@ -4368,14 +4373,12 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "png 0.17.16",
- "security-framework",
  "serde",
  "serde_json",
  "sha2",
  "sys-locale",
  "tauri",
  "tauri-build",
- "tauri-winrt-notification",
  "tiny_http",
  "tokio",
  "ureq",

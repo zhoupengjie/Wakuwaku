@@ -89,6 +89,21 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/win32.rs        不止一个模块调用的 Windows 函数（user32、kernel32、gdi32、ole32……）和它们用到的结构体（Hwnd、Handle、Rect、Point、Msg……），各声明一次，用的地方 `use crate::win32::{…}`。只有一个模块调用的留在那个模块里；第二个模块要用时搬过来（它的测试从源码里查：同一个函数不能在两个文件里声明）。examples/ 也使用同一份声明
       src/jump.rs         点会话就到它的窗口：会话的进程链、找窗口、叫到前面、桌面版的会话链接
       src/app_id.rs       Windows 进程的应用标识和 COM 初始化
+      src/appbar.rs       任务栏占住的那条空间（Windows 的 AppBar），以及 Windows 任务栏的自动隐藏状态
+      src/clock.rs        任务栏时钟的悬停提示：完整日期（用户自己的日期格式）、Windows 设的附加时钟
+      src/detach.rs       她启动的进程：更新、重启、守护进程按普通方式启动；hook 拉起她、启动时自查要脱离启动者的作业，作业不放行时才以资源管理器为父进程
+      src/focus.rs        前台窗口：设置拿走键盘前记下，收起时还回去
+      src/frameless.rs    她的窗口不留标题栏样式：tao 写回样式时拿掉 WS_CAPTION，分层窗口才不会被画上旧式外框（见「踩过的坑」）
+      src/icons.rs        桌面图标让开顶、左、右边的条带：告诉桌面工作区变了，存下位置，交还时放回
+      src/inputs.rs       前台是哪个输入法（Windows 自己的输入法切换器告诉我们）、它的图标和模式图片、可选的输入法列表和切换
+      src/notify.rs       系统通知（登记 AppUserModelId 后发 toast）
+      src/power.rs        省电：后台线程一直、整个进程和 WebView2 的进程在静默时交给效率核（EcoQoS），静默时页面内存设为低；多久没碰键盘鼠标。有人在、没有程序全屏时反过来（brisk，shared.rs keep_brisk，每 30 秒补一次新开的 WebView2 进程）：她的进程和 WebView2 的进程 CPU 高于正常、GPU 调度类为高（D3DKMTSetProcessSchedulingPriorityClass，OBS 也这样；渲染进程不碰 GPU，会回 0xc000000d），CPU 不用「高」或「实时」，免得抢走正在干活的程序；画按钮的 tasks 线程和挪亚克力垫板的 plate 线程不再一直在效率核上（2026-11-08 用户：CPU 或 GPU 高负载时整个界面很容易卡死）
+      src/scripts.rs      写出 waku 给终端用；邮件的 agent 启动 PowerShell 脚本时用的引号和 job object
+      src/wallpaper.rs    每块显示器的桌面壁纸：文件、摆法、底色（IDesktopWallpaper），给任务栏的云母用
+      src/credentials.rs  Windows 凭据管理器、macOS 钥匙串。邮件和 LHM 各自管理条目名称
+      src/audio.rs        Windows 音频接口
+      src/pri.rs          Windows 应用资源索引
+      src/theme.rs        界面主题与强调色
     connections/          Agent 安装与连接状态、桥接和用量记录
       src/connection/     每家 agent 一个文件，装、移除、看状态：claude.rs（插件、settings.json 里的 hooks）、codex.rs（hooks.json、信任）、agy.rs（hooks.json）、opencode.rs（插件文件）、omp.rs（扩展）、zcode.rs（config.json）、dsh.rs（插件和补丁文件，插件有没有被加载；DSH 自己的 hook 桥）、reasonix.rs（全局 settings.json）；file.rs 是它们共用的读写和备份，versions.rs 是各 agent 文件里写着的版本，mod.rs 是它们共有的（连上没有、写失败的原因）
       src/dsh_bridge.rs   DeepSeek Harness 自己的 hook 桥：装、看状态、修（connection/dsh.rs 决定走插件还是走桥）
@@ -111,7 +126,6 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     island/               她的家的窗口：灵动岛、任务栏各放在哪，按页面要求扩大、伸手够她、把她吸回去、为设置临时升起、灵动岛下面有窗口时让开。mod.rs 是岛的状态、各种几何（在哪块屏、哪条边、多大）；strip.rs 是任务栏里的胶囊和告诉 Windows 的条带；window.rs 是窗口的排、建；stow.rs 是让开下面的窗口、显示和隐藏；handoff.rs 是和 Windows 任务栏的交接、窗口留在屏幕上；pointer.rs 是指针、座位、缩放、拉她和吸回去；front.rs 是设置、别的屏上来的确认、置顶，和 where_。岛的状态（Shared::island）是一把锁下的一个结构，指针线程、页面命令、窗口的几个线程各自短暂地拿（A1 起不在锁里等任何东西）；交接里等页面回答用通道，每一步告诉页面时新建，收的一头和已收到的回答归发出这一步、接着等的那个线程（thread_local）
     desk/                 桌面小工具的窗口：每块有小工具的屏一个，压在别的窗口下面、桌面图标上面（显示桌面后也在），点击只在小工具上被接住，每块屏的壁纸。mod.rs 是窗口本身（哪几块屏要、建、排、推给页面）；pointer.rs 是指针（在不在小工具上、多久看一次、桌面图标）；commands.rs 是页面能调的 desk_* 命令；drag.rs 是从她的家拖小工具到桌面；displays.rs 是每块屏的壁纸和标识（key_for）；counts.rs 是调试日志里每分钟的计数；win.rs 是 Windows 一侧（层级、键盘钩子、自己的消息线程），other.rs 是别的系统上的空实现。状态按谁有分开：每个窗口的事实和页面说过的（Desk）整份发布（DESKS，Arc，改时在副本上改完放回），指针线程拿一份 Arc 读，不等页面命令；告诉过每个页面的（Told）另放；窗口现在接不接鼠标、上次看时按键是否按下、Ctrl 的状态只归指针线程（thread_local）
     backplate.rs          垫在岛的窗口正下面的亚克力：一个自己的原生窗口，DWM 模糊它后面的别的窗口（#20）
-    appbar.rs             任务栏占住的那条空间（Windows 的 AppBar），以及 Windows 任务栏的自动隐藏状态
     taskbar/              任务栏模式的 Windows 一侧：mod.rs 是对外的函数、页面能调的 taskbar_* 命令、启动时补还（recover），非 Windows 上什么都不做（imp）；Windows 上的各部分在 win/，共用的 Win32 声明、常量和日志在 win/mod.rs，各部分的状态在各自的文件里（mod.rs 用 use 引回来给别的文件用）：
       win/thread.rs       自己的线程：隐藏窗口和消息循环（run、wndproc）、WinEvent 和 shell 钩子（on_event、on_shell）、每半秒的 tick、资源管理器重启（on_created）
       win/hold.rs         把 Windows 的任务栏藏起来、还回去（take、give_back）；另一份她拿着时等它放手；资源管理器启动完才接管（#85）；被别的程序反复叫出来时让开（#69 的拉锯）；交接用的截图（strip_picture）
@@ -124,38 +138,28 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       win/flyouts.rs      Windows 自己的弹出面板（快速设置、日历……）、音量、开始菜单、显示桌面、回收站（dock 用）
       win/presses.rs      列表开着时看别处的点击（低级鼠标钩子），点外面就关
       win/apps.rs         按应用 id 向 shell 要应用的名字和图标
-    icons.rs              桌面图标让开顶、左、右边的条带：告诉桌面工作区变了，存下位置，交还时放回
     shell.rs              把 Windows 自己的任务栏藏起来、还回去；状态文件、守护进程、下次启动时补还
     systray/              接管托盘：自己的 Shell_TrayWnd 排在 Explorer 前面，图标、点击、图标位置的查询，原样转给 Explorer；只在 Explorer 托盘里的图标按 Windows 的记录补上。mod.rs 是平台无关的小函数；win/mod.rs 是 Win32 声明、状态、自己的窗口和线程的开关，icons.rs 是图标的增删改和位置，held.rs 是只在 Explorer 托盘里的图标，press.rs 是显示的列表和按下；other.rs 是别的系统上的空实现。图标、只在 Explorer 里的图标、各图标的位置都只归托盘线程（建窗口、跑它消息循环的那个，宠物里就是任务栏线程；thread_local），程序等着回答时那边不拿锁；按下要用的那几项（窗口、回调、版本、进程）由它整份发布（REACH），页面说的位置用自己注册的消息（WakuwakuTrayRects）交给它。只有 explorer_first 还从别的线程同步挪它的窗口：应用栏的消息发出去之前它必须已经排到 Explorer 后面
     tasks.rs              任务栏上该有按钮的窗口、程序名和图标、启动程序；输入法和大写锁定
-    inputs.rs             前台是哪个输入法（Windows 自己的输入法切换器告诉我们）、它的图标和模式图片、可选的输入法列表和切换
     pins.rs               第一次启动时读 Windows 自己任务栏的固定项（只读一次，不写回）
-    clock.rs              任务栏时钟的悬停提示：完整日期（用户自己的日期格式）、Windows 设的附加时钟
     updates.rs            软件更新：看 GitHub 和 Gitee 的最新发布、在岛上提示、下载校验替换并重启
     crash.rs, crash/      崩溃报告：panic 钩子、未处理异常过滤器、守护进程看退出码、WebView2 进程挂掉；常开的尾日志、脱敏（redact.rs）、问一次、发到中转
-    wallpaper.rs          每块显示器的桌面壁纸：文件、摆法、底色（IDesktopWallpaper），给任务栏的云母用
     settings.rs           设置看到的快照、校验后的设置补丁（每个键的校验在 config.rs 的声明里，这里是其中有结构的那些校验函数）、设置的各个命令
     pointer.rs            两个窗口共用的点击穿透
     screen.rs             各个显示器的工作区、设备名（\\.\DISPLAY1）和标识（设置 homeDisplay 用它记她在哪块屏）
     logon.rs              开机自启：Run 的值和计划任务（任务栏和岛都有，Task Scheduler 的 COM）、这次登录是什么时候
     lhm.rs, lhm_setup.rs  监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务
     fullscreen.rs         别的程序是否全屏（user32）
-    power.rs              省电：后台线程一直、整个进程和 WebView2 的进程在静默时交给效率核（EcoQoS），静默时页面内存设为低；多久没碰键盘鼠标。有人在、没有程序全屏时反过来（brisk，shared.rs keep_brisk，每 30 秒补一次新开的 WebView2 进程）：她的进程和 WebView2 的进程 CPU 高于正常、GPU 调度类为高（D3DKMTSetProcessSchedulingPriorityClass，OBS 也这样；渲染进程不碰 GPU，会回 0xc000000d），CPU 不用「高」或「实时」，免得抢走正在干活的程序；画按钮的 tasks 线程和挪亚克力垫板的 plate 线程不再一直在效率核上（2026-11-08 用户：CPU 或 GPU 高负载时整个界面很容易卡死）
     gpu.rs                她那块屏由哪块显卡输出（D3DKMT），WebView2 就在那块上渲染
-    focus.rs              前台窗口：设置拿走键盘前记下，收起时还回去
-    frameless.rs          她的窗口不留标题栏样式：tao 写回样式时拿掉 WS_CAPTION，分层窗口才不会被画上旧式外框（见「踩过的坑」）
     winkeys.rs            任务栏的 Win 键：Win+1…9、Win+T、Win+B 从藏起来的 Windows 任务栏接过来（低级键盘钩子，自己的线程），按她的顺序
     widgets.rs            岛上的插件（第一层）：脚本发来的、内置的（今天、今天的 token、监控），什么时候冒头；她自己插件的按钮（actions）
     plugins.rs, plugins/  她替你跑的插件（天气、股票、番茄钟、倒计时、久坐提醒、CI、开发服务器、日历、正在播放）：开关、参数、在她自己的进程里按各自的节拍跑；卡片上的按钮按回给插件（act）；calendar/ 里是农历和节气（lunar.rs）、.ics 的解析（ics.rs），media.rs 读 Windows 的媒体会话（SMTC）
     addons/               第三方插件：从 .zip 装进 <数据目录>/plugins/<id>（校验、解压、原子换入）、注册表、manifest 校验、各插件在灵动岛页面的沙盒 iframe 里跑，用 wakuplugin:// 送文件。mod.rs 是常量和测试；manifest.rs 是 manifest 的读和校验，hosts.rs 是能访问哪些主机，registry.rs 是注册表和每个 id 的安装锁，running.rs 是岛的页面跑哪些，packages.rs 是包的检查、安装、卸载，storage.rs 是插件的存储，files.rs 是 wakuplugin:// 送文件，page.rs 是插件从岛的页面要她做的事
     market.rs             插件市场：读目录（GitHub / Gitee 的 release「market」）、从市场装（大小和 SHA-256 对得上才交给 addons/）、每天看一次更新
     packs.rs              资源包（宠物、壁纸）：装进 <数据目录>/pets/<id> 或 wallpapers/<id>（标上 pack.json，不碰你自己的同名宠物）、更新、卸载时退回默认宠物和留住桌面那一张
-    scripts.rs            写出 waku 给终端用；邮件的 agent 启动 PowerShell 脚本时用的引号和 job object
     mail.rs, mail/        邮件：找服务器（像 Thunderbird 那样）、IMAP（io-imap）、每个邮箱一个线程盯着收件箱、收件箱和读信、写信和发信（SMTP）、走代理、交给 Claude / Codex / Antigravity、密码存进凭据管理器
-    notify.rs             系统通知（登记 AppUserModelId 后发 toast）
     tray.rs               托盘图标（随心情变脸）和菜单；任务栏上音量、网络、时钟的右键菜单（照 Windows 的）
     server.rs             127.0.0.1:47213 上的 HTTP 接口
-    detach.rs             她启动的进程：更新、重启、守护进程按普通方式启动；hook 拉起她、启动时自查要脱离启动者的作业，作业不放行时才以资源管理器为父进程
   icons/                  exe、窗口、托盘和通知的图标（npm 不需要：scripts/make-icons.js 用 ImageMagick 画）
   capabilities/           页面能用的 Tauri 权限：两个窗口都要列进去
   vendor/tiny_http/       打过补丁的 tiny_http 0.12.0：连接出错时丢掉这个连接，不 panic；没有长度的正文读到一段就发一段（/v1/events 要）（见 README.md）

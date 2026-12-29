@@ -187,7 +187,7 @@ impl Shared {
             let webview_eco = power::webview_eco(quiet);
             let windows = self.app.webview_windows();
             for window in windows.values() {
-                power::webview_memory(window, quiet);
+                crate::webview::webview_memory(window, quiet);
             }
             self.log(&format!("quiet: {quiet} (efficiency mode set: {eco}; for {webview_eco} of WebView2's processes; memory {} for {} pages)", if quiet { "low" } else { "normal" }, windows.len()));
             self.to_pages(PageEvent::Quiet(quiet));

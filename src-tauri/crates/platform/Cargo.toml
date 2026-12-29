@@ -14,8 +14,13 @@ test-support = []
 
 [target.'cfg(windows)'.dependencies]
 windows-core.workspace = true
+winreg.workspace = true
+tauri-winrt-notification.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2.workspace = true
+objc2-foundation.workspace = true
+security-framework.workspace = true
+block2.workspace = true
 core-foundation.workspace = true
 libc.workspace = true

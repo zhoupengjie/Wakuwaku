@@ -21,6 +21,7 @@ flate2 = "1"
 crc32fast = "1"
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 winreg = "0.56.0"
+tauri-winrt-notification = "0.8.1"
 windows-core = "0.62"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Accessibility", "Media_Control", "Foundation", "Foundation_Collections"] }
 objc2 = "0.6"
@@ -123,7 +124,6 @@ panic = "abort"
 strip = true
 
 [target."cfg(windows)".dependencies]
-tauri-winrt-notification = "0.8.1"
 winreg.workspace = true
 # WebView2's ProcessFailed: her pages' renderer gone (crash/win.rs); both
 # already in the tree, under Tauri.
@@ -145,9 +145,6 @@ objc2-foundation.workspace = true
 # Notification permission and delivery (notify.rs) hand UIKit-style completion
 # blocks to UserNotifications; already in the tree, under Tauri.
 block2.workspace = true
-# Mail passwords in the Keychain (mail.rs secret); already in the tree, under
-# native-tls.
-security-framework.workspace = true
 # IOKit's power sources' dictionaries (widgets.rs sys::power); already in the
 # tree, under Tauri.
 core-foundation.workspace = true

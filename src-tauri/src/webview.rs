@@ -47,3 +47,23 @@ pub fn browser_args(sh: &Shared) -> &'static str {
 pub fn webview_dir(sh: &Shared) -> PathBuf {
     sh.dir.join("webview")
 }
+
+#[cfg(windows)]
+// Her pages' memory as WebView2 is to keep it: low while nobody is at
+// the computer (it may page some out), normal again as someone is; as
+// WebView2 has it done for an app gone inactive (#14).
+pub fn webview_memory(window: &tauri::WebviewWindow, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL};
+    use windows_core::Interface;
+    let _ = window.with_webview(move |view| {
+        // SAFETY: WebView2's own objects, on its thread, as it hands them.
+        unsafe {
+            if let Ok(core) = view.controller().CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_19>()) {
+                let _ = core.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+            }
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn webview_memory(_window: &tauri::WebviewWindow, _low: bool) {}

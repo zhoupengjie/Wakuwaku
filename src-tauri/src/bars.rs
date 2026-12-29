@@ -63,15 +63,13 @@ struct Bar {
     zoom: f64,
     // The dock on her display (split), not a strip on another; where its
     // glass is (physical: where its page last said, dock_glass), the part of
-    // the screen it takes the pointer on (physical), and whether the pointer
-    // goes through it now (poll);
+    // the screen it takes the pointer on (physical, poll);
     // whether a window of the programs on it flashes for attention
     // (refresh); Windows' acrylic under it to be had (dark or light; none:
     // its page draws Mica or solid), and its plate as last set.
     dock: bool,
     glass: Option<Mon>,
     hit: Option<Mon>,
-    through: Option<bool>,
     flashing: bool,
     acrylic: Option<bool>,
     plate: Option<crate::backplate::Plate>,
@@ -89,6 +87,16 @@ struct Bar {
     stow: Stow,
 }
 
+// The glass starts down in the page. Leave it there for its first frame,
+// then tell it once (also on returning from full screen), then on changes.
+#[derive(Default, PartialEq)]
+enum DockPage {
+    #[default]
+    Waiting,
+    Refresh,
+    Current { through: bool },
+}
+
 // The dock out of the way of a window touching it (splitDock hide): a
 // window's frame reaching into it (under, look_under), it slides down off
 // the screen, a line left at the foot, and the pointer goes through to the
@@ -97,11 +105,29 @@ struct Bar {
 #[derive(Default)]
 struct Stow {
     stowed: bool,
+    page: DockPage,
     under: bool,
     called: bool,
     edge_since: Option<Instant>,
     pressed: bool,
     away_since: Option<Instant>,
+}
+
+impl Stow {
+    // What to tell its page (down or up) and its window (click-through),
+    // both from the same look. On return, set both again even if unchanged.
+    fn changes(&mut self, stowed: bool, on: bool) -> (Option<bool>, Option<bool>) {
+        if self.page == DockPage::Waiting {
+            return (None, None);
+        }
+        let through = stowed || !on;
+        let current = DockPage::Current { through };
+        let tell = (self.page == DockPage::Refresh || self.stowed != stowed).then_some(stowed);
+        let mouse = (self.page != current).then_some(through);
+        self.stowed = stowed;
+        self.page = current;
+        (tell, mouse)
+    }
 }
 
 // The dock: its window the band as high as Windows' room along the foot
@@ -216,7 +242,6 @@ pub fn sync(sh: &Arc<Shared>) {
                     dock: *dock,
                     glass: dock.then(|| dock_rect(a.mon, a.sf, DOCK_H * 8.0 * a.sf)),
                     hit: None,
-                    through: None,
                     flashing: false,
                     acrylic: None,
                     plate: None,
@@ -534,10 +559,6 @@ fn outward((ox, oy): (i32, i32), sf: f64, (x, y, w, h): (f64, f64, f64, f64)) ->
     (ox + left, oy + top, right - left, bottom - top)
 }
 
-// Its page told whether its glass is to be out of the way (slid down in it
-// but for its top) or up (bar.ts dock:stow); the pointer going through it
-// meanwhile, its plate and its minimized windows' pictures off as it goes
-// (its page puts them back once it is up and still).
 // The dock's plate of Windows' acrylic wholly in under it (backplate.rs):
 // its page keeps the glass solid over where it goes till then, and only
 // then lets the plate show through. Opened at once, the glass stood clear
@@ -552,14 +573,9 @@ pub fn plate_in(sh: &Shared) {
     }
 }
 
+// Its page told to slide down or up (bar.ts dock:stow). Its plate and
+// pictures go as it slides down and come back once it is up and still.
 fn tell_stow(sh: &Shared, label: &str, stowed: bool) {
-    // Down, the pointer through it at once; up, as poll finds it next.
-    if stowed {
-        if let Some(win) = window(sh, label) {
-            let _ = win.set_ignore_cursor_events(true);
-        }
-    }
-    BARS.lock().unwrap().iter_mut().filter(|b| b.label == label).for_each(|b| b.through = stowed.then_some(true));
     if stowed {
         let hide = BARS.lock().unwrap().iter_mut().find(|b| b.label == label).is_some_and(|b| b.plate.take().is_some());
         if hide {
@@ -570,35 +586,42 @@ fn tell_stow(sh: &Shared, label: &str, stowed: bool) {
     let _ = sh.app.emit_to(label, "dock:stow", json!({ "stowed": stowed }));
 }
 
+// Only the pointer's thread tells the page, in step with click-through.
+// A window already maximized can put the dock down during its first frame.
+// Sending the earlier "up" after that left it up but taking no clicks (#154).
+fn refresh_stow(label: &str) {
+    {
+        let mut bars = BARS.lock().unwrap();
+        let Some(b) = bars.iter_mut().find(|b| b.label == label && b.dock) else { return };
+        b.stow.page = DockPage::Refresh;
+    }
+    crate::loops::wake_pointer();
+}
+
 // The dock shown the first time: its glass down in its page till then, it
 // slides up from the foot there (out of the way already, a window touching
 // it: but for its top), once.
 const DOCK_READY_AT_MOST: Duration = Duration::from_millis(1500);
 
 fn reveal(sh: &Shared, label: &str) {
-    let at = {
+    let (glass, hidden) = {
         let mut bars = BARS.lock().unwrap();
         let Some(b) = bars.iter_mut().find(|b| b.label == label && b.dock && !b.shown) else { return };
         b.shown = true;
-        (b.glass, b.stow.stowed, b.hidden)
+        (b.glass, b.hidden)
     };
-    let (glass, stowed, hidden) = at;
     let Some(win) = window(sh, label) else { return };
     if hidden {
         return;
     }
     // The pointer through it till poll finds it on the glass.
     let _ = win.set_ignore_cursor_events(true);
-    BARS.lock().unwrap().iter_mut().filter(|b| b.label == label).for_each(|b| b.through = Some(true));
     let _ = win.show();
     sh.log(&format!("bars: the dock up, its programs in (its glass {glass:?})"));
-    // A frame for the window to be drawn as it is (the glass down), then up.
-    let sh = crate::shared(&sh.app);
-    let label = label.to_string();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(50));
-        tell_stow(&sh, &label, stowed);
-    });
+    // Both callers gave reveal its own thread. Give the window a frame
+    // with the glass down before asking the pointer whether to bring it up.
+    std::thread::sleep(Duration::from_millis(50));
+    refresh_stow(label);
 }
 
 // Where the dock's page left room for the windows minimized into it (each
@@ -702,7 +725,7 @@ pub fn dock_glass(app: tauri::AppHandle, window: WebviewWindow, glass: (f64, f64
 pub fn poll(sh: &Shared, cursor: (i32, i32)) -> u64 {
     let hides = island::is_split(sh) && !island::dock_keeps_room(sh);
     let held = OPEN.lock().unwrap().as_ref().map(|p| p.bar.clone());
-    let changed = {
+    let change = {
         let mut bars = BARS.lock().unwrap();
         // Not before it has come up (reveal).
         let Some(b) = bars.iter_mut().find(|b| b.dock && b.ready && !b.hidden && b.shown) else { return 500 };
@@ -716,30 +739,19 @@ pub fn poll(sh: &Shared, cursor: (i32, i32)) -> u64 {
         let keep = !hides || held.as_deref() == Some(b.label.as_str()) || taskbar::start_open() || b.flashing || (b.stow.under && crate::tasks::is_start(crate::tasks::front()));
         let now = Instant::now();
         let stowed = stow_look(&mut b.stow, rect, b.mon, b.sf, cursor, keep, now, || crate::pet::any_down().unwrap_or(false));
-        (stowed != b.stow.stowed).then(|| {
-            b.stow.stowed = stowed;
-            (b.label.clone(), stowed)
-        })
+        let on = b.hit.is_some_and(|h| cursor.0 >= h.0 && cursor.0 < h.0 + h.2 && cursor.1 >= h.1 && cursor.1 < h.1 + h.3);
+        let (tell, mouse) = b.stow.changes(stowed, on);
+        (tell.is_some() || mouse.is_some()).then(|| (b.label.clone(), tell, mouse))
     };
-    if let Some((label, stowed)) = changed {
-        sh.log(&format!("bars: the dock {}", if stowed { "out of the way of the window touching it" } else { "up" }));
-        // Out of the way, the pointer goes through it to the window.
-        tell_stow(sh, &label, stowed);
-    }
-    let through = {
-        let mut bars = BARS.lock().unwrap();
-        bars.iter_mut().find(|b| b.dock && b.shown && !b.hidden).and_then(|b| {
-            let on = b.hit.is_some_and(|h| cursor.0 >= h.0 && cursor.0 < h.0 + h.2 && cursor.1 >= h.1 && cursor.1 < h.1 + h.3);
-            let now = b.stow.stowed || !on;
-            (b.through != Some(now)).then(|| {
-                b.through = Some(now);
-                (b.label.clone(), now)
-            })
-        })
-    };
-    if let Some((label, through)) = through {
-        if let Some(win) = window(sh, &label) {
-            let _ = win.set_ignore_cursor_events(through);
+    if let Some((label, tell, mouse)) = change {
+        if let Some(through) = mouse {
+            if let Some(win) = window(sh, &label) {
+                let _ = win.set_ignore_cursor_events(through);
+            }
+        }
+        if let Some(stowed) = tell {
+            sh.log(&format!("bars: the dock {}", if stowed { "out of the way of the window touching it" } else { "up" }));
+            tell_stow(sh, &label, stowed);
         }
     }
     // Its minimized windows' pictures kept over it (taskbar/win/thumbs.rs dock_thumbs_over).
@@ -960,7 +972,7 @@ pub fn full_screen(sh: &Shared, cover: Option<Mon>) {
             .collect()
     };
     for (label, hide) in changed {
-        let (shown, dock, stowed) = BARS.lock().unwrap().iter().find(|b| b.label == label).map_or((true, false, false), |b| (!b.dock || b.shown, b.dock, b.stow.stowed));
+        let (shown, dock) = BARS.lock().unwrap().iter().find(|b| b.label == label).map_or((true, false), |b| (!b.dock || b.shown, b.dock));
         if let Some(win) = window(sh, &label).filter(|_| shown || hide) {
             let _ = if hide { win.hide() } else { win.show() };
         }
@@ -970,7 +982,7 @@ pub fn full_screen(sh: &Shared, cover: Option<Mon>) {
                 BARS.lock().unwrap().iter_mut().filter(|b| b.label == label).for_each(|b| b.plate = None);
                 crate::backplate::dock(sh, None, 0, 0);
             } else {
-                tell_stow(sh, &label, stowed);
+                refresh_stow(&label);
             }
         }
         sh.log(&format!("bars: {label} {}", if hide { "stepped aside (an app full screen there)" } else { "back" }));
@@ -1448,6 +1460,47 @@ mod tests {
         // Where its page says its glass is, on the screen: whole pixels
         // round it (its plate inside: backplate.rs on_screen).
         assert_eq!(outward((0, 1020), 1.25, (568.2, 2.0, 400.4, 44.0)), (710, 1022, 501, 56));
+    }
+
+    #[test]
+    fn the_dock_starts_with_a_maximized_window() {
+        let mon = (0, 0, 1920, 1080);
+        let rect = dock_rect(mon, 1.0, 500.0);
+        let t = Instant::now();
+        let mut s = Stow::default();
+        let away = (100, 100);
+        let icon = (960, 1050);
+        let edge = (960, 1079);
+        let look = |s: &mut Stow, cursor, ms| {
+            let down = stow_look(s, rect, mon, 1.0, cursor, false, t + Duration::from_millis(ms), || false);
+            s.changes(down, cursor == icon || cursor == edge)
+        };
+        // The window reaches the dock between show and its first frame (#154).
+        assert_eq!(look(&mut s, away, 0), (None, None));
+        s.under = true;
+        assert_eq!(look(&mut s, away, 30), (None, None));
+        s.page = DockPage::Refresh;
+        assert_eq!(look(&mut s, away, 50), (Some(true), Some(true)));
+        assert_eq!(look(&mut s, icon, 80), (None, None));
+        // Called up, it takes clicks on its glass at once, nowhere else.
+        assert_eq!(look(&mut s, edge, 100), (None, None));
+        assert_eq!(look(&mut s, edge, 250), (Some(false), Some(false)));
+        assert_eq!(look(&mut s, away, 280), (None, Some(true)));
+        assert_eq!(look(&mut s, icon, 310), (None, Some(false)));
+    }
+
+    #[test]
+    fn the_dock_with_room_is_clickable_as_it_comes_up_and_back() {
+        let mut s = Stow { under: true, ..Stow::default() };
+        let mon = (0, 0, 1920, 1080);
+        let rect = dock_rect(mon, 1.0, 500.0);
+        for _ in 0..2 {
+            // Its first frame, then back from full screen, the pointer on it.
+            s.page = DockPage::Refresh;
+            let down = stow_look(&mut s, rect, mon, 1.0, (960, 1050), true, Instant::now(), || false);
+            assert_eq!(s.changes(down, true), (Some(false), Some(false)));
+            assert_eq!(s.changes(down, true), (None, None));
+        }
     }
 
     #[test]

@@ -17,7 +17,8 @@ use tauri::Emitter;
 use crate::Shared;
 use crate::lock::Lock;
 
-pub use waku_desktop::shortcuts::{has_duplicates, parse_shortcut};
+#[cfg(any(windows, target_os = "macos"))]
+use waku_desktop::shortcuts::parse_shortcut;
 #[cfg(target_os = "macos")]
 use waku_desktop::shortcuts::{MOD_ALT, MOD_CONTROL, MOD_SHIFT};
 

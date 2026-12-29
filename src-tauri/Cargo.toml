@@ -52,6 +52,7 @@ authors = ["Pengjie Zhou"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+waku-app = { path = "crates/app" }
 waku-desktop = { path = "crates/desktop" }
 waku-shell = { path = "crates/shell" }
 waku-addons = { path = "crates/addons" }
@@ -112,7 +113,7 @@ tiny_http = { path = "vendor/tiny_http" }
 
 [features]
 default = ["custom-protocol", "mail"]
-mail = ["dep:waku-mail"]
+mail = ["dep:waku-mail", "waku-app/mail"]
 # Serve the pages from the binary; without it Tauri waits for a dev server.
 custom-protocol = ["tauri/custom-protocol"]
 

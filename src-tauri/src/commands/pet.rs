@@ -97,9 +97,9 @@ pub async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
     let sh = shared(&app);
     // Another program's: allow or deny handed back to it (app_asks.rs; no
     // approval counted, as it is no agent's).
-    if sh.runtime.prompts.holds_app(id) {
+    if sh.services.runtime.prompts.holds_app(id) {
         let action = choice["action"].as_str().unwrap_or("?");
-        let ok = sh.runtime.prompts.answer_app(id, action, crate::now_ms());
+        let ok = sh.services.runtime.prompts.answer_app(id, action, crate::now_ms());
         sh.log(&format!("app ask {id}: {action} -> {ok}"));
         sh.push_asks();
         return ok;
@@ -114,7 +114,7 @@ pub async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
         return ok;
     }
     let lang = sh.lang();
-    let ok = sh.runtime.prompts.answer(id, &choice, &i18n::t(lang, "deny.message"));
+    let ok = sh.services.runtime.prompts.answer(id, &choice, &i18n::t(lang, "deny.message"));
     sh.log(&format!("answer {id}: {choice} -> {ok}"));
     if ok {
         sh.push_asks();
@@ -130,7 +130,7 @@ pub async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
 pub async fn pet_dismiss(app: AppHandle, id: u64) {
     let sh = shared(&app);
     // Another program's: back to it, to ask its own way.
-    if sh.runtime.prompts.dismiss_app(id) {
+    if sh.services.runtime.prompts.dismiss_app(id) {
         sh.log(&format!("app ask {id} handed back to its program: asked to on her"));
         sh.push_asks();
         return;
@@ -140,7 +140,7 @@ pub async fn pet_dismiss(app: AppHandle, id: u64) {
         sh.push_asks();
         return;
     }
-    if sh.runtime.prompts.dismiss(id) {
+    if sh.services.runtime.prompts.dismiss(id) {
         sh.log(&format!("prompt {id} handed to the terminal: asked to on her"));
         sh.push_asks();
     }

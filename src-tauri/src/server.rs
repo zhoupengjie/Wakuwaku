@@ -223,7 +223,7 @@ fn caller_of(sh: &Shared, req: &Request, event: &Value, agent: Option<&str>) -> 
     }
     let session = event.get("session_id").and_then(Value::as_str).unwrap_or("");
     let is_turn = matches!(event["hook_event_name"].as_str(), Some("UserPromptSubmit" | "SessionStart"));
-    if session.is_empty() || !(is_turn || !sh.runtime.sessions.has_chain(session)) {
+    if session.is_empty() || !(is_turn || !sh.services.runtime.sessions.has_chain(session)) {
         return None;
     }
     let client = jump::client_of(req.remote_addr()?.port(), sh.port)?;
@@ -268,7 +268,7 @@ fn take(sh: &Shared, hook: Hook) {
     let now = now_ms();
     let ev = event_for(agent, &mut event, holds, now, &dsh_home);
     if let Some(ev) = &ev {
-        sh.runtime.hub.publish(ev, now);
+        sh.services.runtime.hub.publish(ev, now);
     }
     if agent == Some("agy") {
         if let Some(line) = events::agy::log_line(&event) {
@@ -307,14 +307,14 @@ fn take(sh: &Shared, hook: Hook) {
                 Some(out) => reply(req, 200, if out.is_object() { out } else { json!({}) }),
                 None => drop(req),
             });
-            let added = sh.runtime.prompts.hold(agent, event, respond, now_ms(), sh.config().prompt_wait_sec);
+            let added = sh.services.runtime.prompts.hold(agent, event, respond, now_ms(), sh.config().prompt_wait_sec);
             if let Some(id) = added {
                 sh.log(&format!("prompt {id} waits on the person"));
                 sh.push_asks();
             }
         }
         req => {
-            let settled = sh.runtime.prompts.settled(&event);
+            let settled = sh.services.runtime.prompts.settled(&event);
             if !settled.is_empty() {
                 for id in settled {
                     sh.log(&format!("prompt {id} settled in the terminal ({})", event["hook_event_name"].as_str().unwrap_or("?")));
@@ -400,7 +400,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool, hooks: &SyncSender
             let Some(event) = read_event(agent, event) else { return reply(req, 200, json!({})) };
             // Her DSH plugin's word on loading is no session's doing.
             if !(agent == Some("dsh") && events::dsh::is_loaded(&event)) {
-                sh.activity.record(Agent::from_tag(agent), now_ms());
+                sh.services.activity.record(Agent::from_tag(agent), now_ms());
             }
             // A prompt, which she may hold for the person's answer (take).
             // Reasonix's is not one to answer yet: its hook hands it on and
@@ -428,18 +428,18 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool, hooks: &SyncSender
         // With ?nonce=, the hub's proof that it knows its token (a client's
         // check before it sends the token: agent-hub's proves).
         ("GET", "/v1/info") if is_local(&req) => {
-            let info = sh.runtime.hub.info_for("wakuwaku", env!("CARGO_PKG_VERSION"), query(req.url()));
+            let info = sh.services.runtime.hub.info_for("wakuwaku", env!("CARGO_PKG_VERSION"), query(req.url()));
             reply(req, 200, info)
         }
-        ("GET", "/v1/sessions" | "/v1/events") if is_local(&req) && !sh.runtime.hub.allows(header(&req, "Authorization")) => {
-            reply(req, 401, json!({ "error": "the hub's token is asked for: Authorization: Bearer <token>", "tokenFile": sh.runtime.hub.token_file_named() }))
+        ("GET", "/v1/sessions" | "/v1/events") if is_local(&req) && !sh.services.runtime.hub.allows(header(&req, "Authorization")) => {
+            reply(req, 401, json!({ "error": "the hub's token is asked for: Authorization: Bearer <token>", "tokenFile": sh.services.runtime.hub.token_file_named() }))
         }
         // A query it cannot take (agents it does not know): 400, saying why.
-        ("GET", "/v1/sessions") if is_local(&req) => match sh.runtime.hub.sessions(query(req.url())) {
+        ("GET", "/v1/sessions") if is_local(&req) => match sh.services.runtime.hub.sessions(query(req.url())) {
             Ok(body) => reply(req, 200, body),
             Err(why) => reply(req, 400, json!({ "error": why })),
         },
-        ("GET", "/v1/events") if is_local(&req) => match sh.runtime.hub.events(query(req.url()), header(&req, "Last-Event-ID")) {
+        ("GET", "/v1/events") if is_local(&req) => match sh.services.runtime.hub.events(query(req.url()), header(&req, "Last-Event-ID")) {
             Ok(events) => stream(req, events),
             Err(why) => reply(req, 400, json!({ "error": why })),
         },
@@ -478,7 +478,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool, hooks: &SyncSender
             // after it started has no page yet, as one that never gets them
             // (the test VM's two "starts with no page", 2026-10-16).
             let ready = json!({ "pet": pet::is_ready(sh), "island": island::is_ready(sh) });
-            let mut body = json!({ "ok": true, "app": "wakuwaku", "runtime": "tauri", "state": sh.runtime.sessions.current(now_ms()), "ready": ready, "waiting": crate::taskbar::waiting() });
+            let mut body = json!({ "ok": true, "app": "wakuwaku", "runtime": "tauri", "state": sh.services.runtime.sessions.current(now_ms()), "ready": ready, "waiting": crate::taskbar::waiting() });
             if is_debug {
                 body["window"] = pet::where_(sh);
                 body["island"] = island::where_(sh);
@@ -490,7 +490,7 @@ fn handle(sh: &Arc<Shared>, mut req: Request, is_debug: bool, hooks: &SyncSender
         // sessions, and to the apps listening, as an agent's hook's is.
         ("POST", "/state") => match read_json(&mut req).as_ref().map(AgentEvent::from_json) {
             Some(Ok(ev)) => {
-                sh.runtime.hub.publish(&ev, now_ms());
+                sh.services.runtime.hub.publish(&ev, now_ms());
                 if sh.apply_event(&ev, None) {
                     reply(req, 200, json!({ "ok": true }))
                 } else {

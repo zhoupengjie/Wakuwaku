@@ -1,0 +1,29 @@
+[package]
+name = "waku-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-runtime = { path = "../runtime" }
+waku-widgets = { path = "../widgets" }
+waku-foundation = { path = "../foundation" }
+waku-settings = { path = "../settings" }
+waku-connections = { path = "../connections" }
+waku-plugins = { path = "../plugins" }
+waku-addons = { path = "../addons" }
+waku-network = { path = "../network" }
+waku-monitor = { path = "../monitor" }
+waku-desktop = { path = "../desktop" }
+serde_json.workspace = true
+
+waku-mail = { path = "../mail", optional = true }
+
+[features]
+mail = ["dep:waku-mail"]
+
+[dev-dependencies]
+agent-hub.workspace = true
+tempfile.workspace = true
+waku-foundation = { path = "../foundation", features = ["strict-locks"] }

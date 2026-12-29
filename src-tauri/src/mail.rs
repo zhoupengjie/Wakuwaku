@@ -10,7 +10,7 @@ pub use waku_mail::{agent, codes, kick_all, proxy, stop_all, sync, Service};
 use crate::{config, now_ms, settings, shared, Shared};
 
 impl waku_mail::Host for Shared {
-    fn mail(&self) -> &Service { &self.mail }
+    fn mail(&self) -> &Service { &self.services.mail }
     fn dir(&self) -> &Path { &self.dir }
     fn port(&self) -> u16 { self.port }
     fn config(&self) -> Arc<config::Config> { Shared::config(self) }
@@ -31,11 +31,11 @@ impl waku_mail::Host for Shared {
     fn push_asks(&self) { Shared::push_asks(self) }
     fn is_visible(&self) -> bool { Shared::is_visible(self) }
     fn remove_widgets(&self, ids: &[String]) -> bool {
-        let mut widgets = self.widgets.lock().unwrap();
+        let mut widgets = self.services.widgets.lock().unwrap();
         ids.iter().fold(false, |changed, id| widgets.remove(id) | changed)
     }
     fn put_inbox(&self, id: &str, color: &str, label: Value, value: Value, detail: Value) -> bool {
-        self.widgets.lock().unwrap().put_owned(id, "mail", color, label, value, detail, true, now_ms())
+        self.services.widgets.lock().unwrap().put_owned(id, "mail", color, label, value, detail, true, now_ms())
     }
     fn nudge_widget(&self, id: &str, words: &str) { Shared::nudge_widget(self, id, words) }
     fn nudge_widget_to(&self, id: &str, words: &str, open: Value) { Shared::nudge_widget_to(self, id, words, open) }

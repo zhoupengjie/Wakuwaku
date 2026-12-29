@@ -35,17 +35,9 @@ pub struct Shared {
     pub app: AppHandle,
     pub dir: PathBuf,
     pub port: u16,
-    pub runtime: Runtime,
+    pub services: waku_app::Services,
     pub win: Lock<pet::Win>,
     pub island: Lock<island::Island>,
-    // Plugins in the island (widgets.rs), and what today has seen.
-    pub widgets: Lock<widgets::Widgets>,
-    pub today: Lock<widgets::Today>,
-    // The plugins she runs for you (plugins.rs).
-    pub plugins: plugins::Service,
-    // The mail accounts being watched (mail.rs).
-    #[cfg(feature = "mail")]
-    pub mail: mail::Service,
     screens: Lock<screen::Screens>,
     // Out of sight: hidden from the tray, or another app is full screen.
     pub hidden: AtomicBool,
@@ -53,7 +45,6 @@ pub struct Shared {
     // Nobody at the keyboard or mouse for a while (check_quiet).
     quiet: AtomicBool,
     greeted: AtomicBool,
-    pub activity: connection::Activity,
     is_logging: bool,
     // Our windows' handles: never counted as another app full screen.
     own: Lock<Vec<isize>>,
@@ -79,20 +70,14 @@ impl Shared {
             is_logging,
             dir,
             port,
-            runtime: Runtime::new(settings, hub),
+            services: waku_app::Services::new(Runtime::new(settings, hub), today),
             win: Lock::new("win", pet::Win::default()),
             island: Lock::new("island", island::Island::default()),
-            widgets: Lock::new("widgets", widgets::Widgets::default()),
-            plugins: plugins::Service::default(),
-            #[cfg(feature = "mail")]
-            mail: mail::Service::default(),
-            today: Lock::new("today", today),
             screens,
             hidden: AtomicBool::new(false),
             by_fullscreen: AtomicBool::new(false),
             quiet: AtomicBool::new(false),
             greeted: AtomicBool::new(false),
-            activity: Default::default(),
             own: Lock::new("own", Vec::new()),
             prev_focus: Lock::new("prev_focus", 0),
             push_pending: AtomicBool::new(false),
@@ -112,14 +97,14 @@ impl Shared {
     // each key, read as its kind reads it), the lock let go as it is handed
     // out. Read it once for several keys: they are then of one moment.
     pub fn config(&self) -> Arc<config::Config> {
-        self.runtime.config()
+        self.services.runtime.config()
     }
 
     // The settings file's object changed by f and written, and a snapshot
     // made of it, all under the lock (two at once each keep the other's).
     // Nothing is told of it: change is the one that redraws.
     pub fn keep_settings(&self, f: impl FnOnce(&mut Map<String, Value>)) {
-        self.runtime.keep_settings(&self.dir, f);
+        self.services.runtime.keep_settings(&self.dir, f);
     }
 
     pub fn lang(&self) -> &'static str {
@@ -332,7 +317,7 @@ impl Shared {
 
     // Everything the pages draw from.
     pub fn payload(&self) -> Value {
-        let Snapshot { mut now, second, sessions: list } = self.runtime.sessions.snapshot(now_ms());
+        let Snapshot { mut now, second, sessions: list } = self.services.runtime.sessions.snapshot(now_ms());
         let config = self.config();
         let id = config.pet.as_str().unwrap_or("");
         let found = data::pets(&self.dir);
@@ -434,7 +419,7 @@ impl Shared {
     // What the prompt panel shows: the agents' prompts, then the codes and
     // links come by mail (mail/codes.rs), which never stand before a prompt.
     pub fn asks_views(&self) -> Value {
-        let views = self.runtime.prompts.views();
+        let views = self.services.runtime.prompts.views();
         #[cfg(feature = "mail")]
         let views = {
             let mut views = views;
@@ -448,7 +433,7 @@ impl Shared {
 
     // The prompts waiting changed.
     pub fn push_asks(&self) {
-        let (none, handed) = self.runtime.prompts.drain_handoffs();
+        let (none, handed) = self.services.runtime.prompts.drain_handoffs();
         #[cfg(feature = "mail")]
         let none = none && mail::codes::is_empty();
         let views = self.asks_views();
@@ -457,7 +442,7 @@ impl Shared {
         // the apps listening are told.
         for handed in &handed {
             let ev = asks::handed_event(handed);
-            self.runtime.hub.publish(&ev, now_ms());
+            self.services.runtime.hub.publish(&ev, now_ms());
             self.apply_event(&ev, None);
         }
         self.to_pages(PageEvent::Asks(views));
@@ -492,7 +477,7 @@ impl Shared {
     // with where its session runs when that was looked up (server.rs); false
     // when it is nothing to a session she shows.
     pub fn apply_event(&self, ev: &agent_core::event::AgentEvent, chain: Option<state::Chain>) -> bool {
-        let Some(out) = self.runtime.apply(ev, chain, now_ms()) else { return false };
+        let Some(out) = self.services.runtime.apply(ev, chain, now_ms()) else { return false };
         if out.turns > 0 || out.worked_ms > 0 {
             self.count_today(|t| {
                 t.begun(out.turns, waku_platform::calendar::local_hour());
@@ -514,35 +499,11 @@ impl Shared {
 
     // --- Widgets ----------------------------------------------------------------------
 
-    pub fn is_widget_on(&self, id: &str) -> bool {
-        !self.config().widgets_off.iter().any(|o| o == id)
-    }
-
-    // In the closed island: on, and not put on the desktop, nor on the
-    // taskbar while that is her home (a widget in one place, settings.rs
-    // is_placed_out).
-    pub fn is_in_island(&self, id: &str) -> bool {
-        let config = self.config();
-        self.is_widget_on(id) && !settings::is_placed_out(&config.desk_layout, &config.taskbar_layout, config.home() == "taskbar", id)
-    }
-
-    // On in the island, put on the taskbar (taskbarLayout) while she is the
-    // taskbar, or on the desktop (deskLayout): a built-in one is worked out then.
-    pub fn is_widget_wanted(&self, id: &str) -> bool {
-        let config = self.config();
-        self.is_widget_on(id) || (config.home() == "taskbar" && settings::is_on_taskbar(&config.taskbar_layout, id)) || (cfg!(windows) && settings::is_on_desk(&config.desk_layout, id))
-    }
-
-    // The widgets with something to say, each saying whether it is on.
-    pub(crate) fn widgets_said(&self) -> Value {
-        Value::Array(self.widgets_view().as_array().into_iter().flatten().filter(|w| !w["value"].is_null()).cloned().collect())
-    }
-
-    // Every widget, in the person's order, on or off.
-    pub fn widgets_view(&self) -> Value {
-        let config = self.config();
-        self.widgets.lock().unwrap().view(now_ms(), &config.widgets_off, &config.widget_order, &|id: &str| plugins::owner_of(id))
-    }
+    pub fn is_widget_on(&self, id: &str) -> bool { self.services.is_widget_on(id) }
+    pub fn is_in_island(&self, id: &str) -> bool { self.services.is_in_island(id) }
+    pub fn is_widget_wanted(&self, id: &str) -> bool { self.services.is_widget_wanted(id) }
+    pub(crate) fn widgets_said(&self) -> Value { self.services.widgets_said(now_ms()) }
+    pub fn widgets_view(&self) -> Value { self.services.widgets_view(now_ms()) }
 
     // A widget from a script: there it is, and it may open the island for
     // itself. Never one by the id of a third-party plugin's widget that is
@@ -559,10 +520,7 @@ impl Shared {
     }
 
     fn put_widget_from(&self, v: &Value, may_act: bool) -> Result<(), &'static str> {
-        if v.get("id").and_then(Value::as_str).is_some_and(|id| self.widgets.lock().unwrap().is_addon(id)) {
-            return Err("id: taken by a plugin");
-        }
-        let put = self.widgets.lock().unwrap().put_from(v, now_ms(), may_act)?;
+        let put = self.services.put_widget(v, may_act, now_ms())?;
         self.redraw();
         if let Some(words) = put.nudge {
             self.nudge_widget(&put.id, &words);
@@ -580,23 +538,16 @@ impl Shared {
     // `open` names ({ tab, … }: a letter on the Mail page) instead of the
     // settings as they were.
     pub fn nudge_widget_to(&self, id: &str, words: &str, open: Value) {
-        if !self.is_visible() || !self.config().widget_nudge || !self.is_widget_on(id) || self.runtime.sessions.wants_you() {
-            return;
+        if self.is_visible() {
+            if let Some(event) = self.services.nudge(id, words, open) {
+                self.to_pages(event);
+            }
         }
-        let Some((label, value, private)) = self.widgets.lock().unwrap().label_of(id) else { return };
-        self.to_pages(PageEvent::Nudge(json!({ "id": id, "words": words, "label": label, "value": value, "private": private, "open": open })));
     }
 
     // Today's counts changed: kept, and the widget says so.
     pub fn count_today(&self, change: impl FnOnce(&mut widgets::Today)) {
-        let (words, detail) = {
-            let mut today = self.today.lock().unwrap();
-            today.roll(&waku_platform::calendar::local_date());
-            change(&mut today);
-            today.save(&self.dir);
-            (today.words(), today.detail())
-        };
-        if self.widgets.lock().unwrap().set_built_in_with("today", words, detail, now_ms()) {
+        if self.services.count_today(&self.dir, &waku_platform::calendar::local_date(), change, now_ms) {
             self.redraw();
         }
     }
@@ -635,33 +586,28 @@ impl Shared {
 
     pub fn change(self: &Arc<Self>, patch: Value) {
         let Value::Object(patch) = patch else { return };
-        let touches = |keys: &[&str]| keys.iter().any(|k| patch.contains_key(*k));
-        let touches_visibility = touches(&[config::DND.name(), config::DISPLAY.name(), config::OUT.name(), config::HIDE_IN_FULLSCREEN.name(), config::TASKBAR_EDGE.name(), config::TASKBAR_DISPLAYS.name(), config::SPLIT_BAR.name(), config::SPLIT_DOCK.name()]);
-        let touches_top = touches(&[config::SETTINGS_PIN.name(), config::SETTINGS_TOP.name()]);
-        let touches_monitor = touches(&[config::MONITOR.name(), config::MONITOR_SOURCE.name(), config::WIDGETS_OFF.name()]);
-        let touches_stow = touches(&[config::ISLAND_HIDE_UNDER.name()]);
-        let touches_shortcuts = touches(&[config::SHORTCUTS_ENABLED.name(), config::SHORTCUT_APPROVE.name(), config::SHORTCUT_DENY.name(), config::SHORTCUT_ISLAND.name(), config::DND.name()]);
+        let refresh = waku_app::preferences::Refresh::for_patch(&patch);
         self.keep_settings(|settings| settings.extend(patch));
-        if touches_monitor {
+        if refresh.monitor {
             crate::loops::wake_monitor();
         }
         // A window under her island looked for at once (island/ look_under).
-        if touches_stow {
+        if refresh.stow {
             fullscreen::ask();
         }
         self.redraw();
         tray::refresh_menu(self);
-        if touches_visibility {
+        if refresh.visibility {
             self.apply_visibility();
         }
-        if touches_shortcuts {
+        if refresh.shortcuts {
             shortcuts::update(self);
         }
         // Her taskbar on the other displays: its material, its buttons' alignment, her language (bars.rs).
         bars::refresh(self);
         // The desktop's widgets: made or gone as the layout says, told the rest (desk/).
         desk::sync(self);
-        if touches_top {
+        if refresh.top {
             island::keep_on_top(self);
         }
     }
@@ -719,12 +665,12 @@ impl Shared {
         island::apply_visibility(self);
         // Out of sight, nobody can answer here: the terminal has them.
         if !self.asks_seen() {
-            let n = self.runtime.prompts.dismiss_all();
+            let n = self.services.runtime.prompts.dismiss_all();
             if n > 0 {
                 self.log(&format!("{n} prompt(s) handed to the terminal: out of sight"));
             }
             // Another program's: it asks its own way (app_asks.rs "away").
-            let apps = self.runtime.prompts.clear_apps("away");
+            let apps = self.services.runtime.prompts.clear_apps("away");
             if apps > 0 {
                 self.log(&format!("{apps} app ask(s) let go: out of sight"));
             }

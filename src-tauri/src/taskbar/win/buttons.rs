@@ -193,7 +193,7 @@ pub(super) fn tasks_loop(sh: Arc<Shared>, notes: Receiver<Note>) {
 // gone out of sight (state.rs is_shown) marks none, its window's button
 // there as ever.
 pub(super) fn mark_sessions(sh: &Shared) {
-    let targets = sh.runtime.sessions.jump_targets();
+    let targets = sh.services.runtime.sessions.jump_targets();
     // Found before and still there: kept, looked for anew after a
     // minute (a session may move to another window); not found before:
     // looked for again after a while (many have no window of their own).

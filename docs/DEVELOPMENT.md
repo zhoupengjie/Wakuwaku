@@ -159,6 +159,10 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/bars.rs         Dock 收起、唤回、点击穿透，多显示器任务栏与弹层布局
       src/desk.rs         桌面卡片和图标命中、屏幕选择、布局合并和鼠标轮询间隔
       src/winkeys.rs      Win 键组合判定、按键次序和窗口选择
+    app/                  应用服务实例，负责组合运行时、组件、插件、监控和可选邮件
+      src/preferences.rs  设置变更校验、布局与跨服务刷新判定
+      src/plugins.rs      内置和第三方插件目录、归属查询和设置清理
+      src/widgets.rs      组件发布、可见性、提醒和每日计数
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）

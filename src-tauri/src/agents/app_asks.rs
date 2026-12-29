@@ -8,7 +8,7 @@ use crate::{now_ms, Shared};
 
 pub fn take(sh: &Shared, body: &Value, reply: Reply) {
     let enabled = sh.config().app_asks;
-    match sh.runtime.prompts.take_app(body, reply, enabled, || sh.asks_seen(), now_ms()) {
+    match sh.services.runtime.prompts.take_app(body, reply, enabled, || sh.asks_seen(), now_ms()) {
         AppRequest::Replied => (),
         AppRequest::Cancelled => {
             sh.log("app ask taken back by the program");

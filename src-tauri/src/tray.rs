@@ -321,7 +321,7 @@ pub fn refresh(sh: &Shared) {
 
 fn refresh_here(sh: &Shared) {
     let Some(tray) = sh.app.tray_by_id(TRAY_ID) else { return };
-    let now = sh.runtime.sessions.current(now_ms());
+    let now = sh.services.runtime.sessions.current(now_ms());
     let mood = now["mood"].as_str().unwrap_or("idle").to_string();
     let lang = sh.lang();
     // Whose: the session's name, unless the specifics are kept off screen.

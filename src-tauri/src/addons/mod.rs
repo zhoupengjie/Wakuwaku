@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
-pub use waku_addons::{broken_view, clean_conf, is_conf_ok, is_known, owner_of, start, sync, view, views_paused, views_running, Kind, SCHEME};
+pub use waku_addons::{broken_view, start, sync, view, views_paused, views_running, Kind, SCHEME};
 use waku_addons::{call, manage, may_view, respond_with_sdk, running, view_call, view_file, Event, Host};
 
 #[cfg(windows)]
@@ -28,7 +28,7 @@ impl Host for Shared {
     fn sync_plugins(&self) -> bool { crate::plugins::sync(self) }
     fn push_settings(&self) { Shared::push_settings(self) }
     fn snapshot(&self) -> Value { crate::settings::snapshot(self) }
-    fn widgets(&self) -> &Lock<crate::widgets::Widgets> { &self.widgets }
+    fn widgets(&self) -> &Lock<crate::widgets::Widgets> { &self.services.widgets }
     fn widgets_view(&self) -> Value { Shared::widgets_view(self) }
     fn redraw_widgets(&self) { Shared::redraw_widgets(self) }
     fn nudge_widget(&self, id: &str, text: &str) { Shared::nudge_widget(self, id, text) }

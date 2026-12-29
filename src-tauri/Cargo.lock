@@ -4275,6 +4275,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-app"
+version = "0.4.5"
+dependencies = [
+ "agent-hub",
+ "serde_json",
+ "tempfile",
+ "waku-addons",
+ "waku-connections",
+ "waku-desktop",
+ "waku-foundation",
+ "waku-mail",
+ "waku-monitor",
+ "waku-network",
+ "waku-plugins",
+ "waku-runtime",
+ "waku-settings",
+ "waku-widgets",
+]
+
+[[package]]
 name = "waku-assets"
 version = "0.4.5"
 dependencies = [
@@ -4484,6 +4504,7 @@ dependencies = [
  "ureq",
  "waku-addons",
  "waku-agents",
+ "waku-app",
  "waku-assets",
  "waku-connections",
  "waku-desktop",

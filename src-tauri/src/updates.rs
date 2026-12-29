@@ -424,7 +424,7 @@ pub fn check_now(sh: &Arc<Shared>) {
 // not last, once (before anything else): only while she is in sight and
 // no session needs you (else at a later look).
 fn tell(sh: &Arc<Shared>) {
-    if !sh.is_visible() || sh.runtime.sessions.wants_you() {
+    if !sh.is_visible() || sh.services.runtime.sessions.wants_you() {
         return;
     }
     let lang = sh.lang();
@@ -628,10 +628,10 @@ fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
     }
     // A prompt waiting for an answer: answered first (the new one would
     // not have it).
-    if !sh.runtime.prompts.agents_empty() {
+    if !sh.services.runtime.prompts.agents_empty() {
         stage(sh, "waiting");
         sh.log("update: a prompt is open: waiting for its answer");
-        while !sh.runtime.prompts.agents_empty() {
+        while !sh.services.runtime.prompts.agents_empty() {
             std::thread::sleep(Duration::from_secs(1));
         }
     }

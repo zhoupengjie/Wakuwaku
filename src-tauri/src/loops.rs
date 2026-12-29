@@ -63,17 +63,17 @@ pub fn widgets(sh: &Arc<Shared>) {
         let mut tokens_at: Option<std::time::Instant> = None;
         loop {
             let now = now_ms();
-            let mut changed = watcher.widgets.lock().unwrap().expire(now);
+            let mut changed = watcher.services.widgets.lock().unwrap().expire(now);
             // A built-in widget: its words while it is on, gone when off.
             let mut built_in = |id: &str, words: Option<Value>| {
-                let mut widgets = watcher.widgets.lock().unwrap();
+                let mut widgets = watcher.services.widgets.lock().unwrap();
                 changed |= match words {
                     Some(value) => widgets.set_built_in(id, value, now),
                     None => widgets.remove_built_in(id),
                 };
             };
             // Just turned on: read now, not at its next turn.
-            let unread = |id: &str| watcher.is_widget_wanted(id) && watcher.widgets.lock().unwrap().label_of(id).is_none();
+            let unread = |id: &str| watcher.is_widget_wanted(id) && watcher.services.widgets.lock().unwrap().label_of(id).is_none();
             if tokens_at.is_none_or(|t| t.elapsed() >= tokens::EVERY) || unread("tokens") {
                 tokens_at = Some(std::time::Instant::now());
                 let count = watcher.is_widget_wanted("tokens").then(|| {
@@ -83,7 +83,7 @@ pub fn widgets(sh: &Arc<Shared>) {
                 built_in("tokens", count);
             }
             // A new day: today's counts start again.
-            if watcher.today.lock().unwrap().date != waku_platform::calendar::local_date() {
+            if watcher.services.today.lock().unwrap().date != waku_platform::calendar::local_date() {
                 watcher.count_today(|_| {});
             }
             // The plugins she runs: started, stopped, started again
@@ -147,7 +147,7 @@ pub fn monitor(sh: &Arc<Shared>) {
                     None
                 };
                 let changed = {
-                    let mut widgets = monitored.widgets.lock().unwrap();
+                    let mut widgets = monitored.services.widgets.lock().unwrap();
                     match words {
                         Some(value) => widgets.set_built_in_with("monitor", value, monitor.detail(), now_ms()),
                         None if unseen => false,
@@ -196,18 +196,18 @@ pub fn ticker(sh: &Arc<Shared>) {
             let now = now_ms();
             if n % 2 == 0 {
                 ticker.check_quiet();
-                if ticker.runtime.tick(now, n % 120 == 0) {
+                if ticker.services.runtime.tick(now, n % 120 == 0) {
                     ticker.redraw();
                 }
                 // Each one handed over on its own line, as an answer
                 // is: a prompt let wait its whole time said nothing
                 // (the test session, 2026-10-13).
-                let gone = ticker.runtime.prompts.expire(now);
+                let gone = ticker.services.runtime.prompts.expire(now);
                 for id in &gone {
                     ticker.log(&format!("prompt {id} handed to the terminal: its time is up"));
                 }
                 // Another program's, its time up: told so (app_asks.rs).
-                let apps = ticker.runtime.prompts.expire_apps(now);
+                let apps = ticker.services.runtime.prompts.expire_apps(now);
                 if apps > 0 {
                     ticker.log(&format!("{apps} app ask(s) let go: their time is up"));
                 }

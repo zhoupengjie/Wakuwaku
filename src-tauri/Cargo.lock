@@ -4519,6 +4519,7 @@ dependencies = [
  "objc2-foundation",
  "serde_json",
  "waku-desktop",
+ "waku-fixtures",
  "waku-foundation",
  "waku-platform",
  "waku-settings",

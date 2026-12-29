@@ -1335,8 +1335,8 @@ mod tests {
             println!("one display only ({was:?}): nothing to try");
             return;
         }
-        let wallpapers = std::path::Path::new("../wallpapers");
-        let mut pics: Vec<String> = std::fs::read_dir(wallpapers)
+        let wallpapers = waku_fixtures::root().join("wallpapers");
+        let mut pics: Vec<String> = std::fs::read_dir(&wallpapers)
             .into_iter()
             .flatten()
             .flatten()

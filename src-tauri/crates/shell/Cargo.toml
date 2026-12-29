@@ -25,3 +25,6 @@ libc.workspace = true
 
 [dev-dependencies]
 waku-platform = { path = "../platform", features = ["test-support"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+waku-fixtures = { path = "../fixtures" }

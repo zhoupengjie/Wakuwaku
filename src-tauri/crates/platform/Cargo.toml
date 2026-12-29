@@ -24,3 +24,6 @@ security-framework.workspace = true
 block2.workspace = true
 core-foundation.workspace = true
 libc.workspace = true
+
+[dev-dependencies]
+waku-fixtures = { path = "../fixtures" }

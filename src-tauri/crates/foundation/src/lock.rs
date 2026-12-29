@@ -635,20 +635,7 @@ mod tests {
     // tests aside).
     #[test]
     fn names_are_unique() {
-        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-            for e in std::fs::read_dir(dir).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    walk(&p, out);
-                } else if p.extension().is_some_and(|x| x == "rs") && !p.ends_with("lock.rs") {
-                    out.push(p);
-                }
-            }
-        }
-        let mut files = Vec::new();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        walk(&root.join("src"), &mut files);
-        walk(&root.join("crates"), &mut files);
+        let files = waku_fixtures::rust_sources().into_iter().filter(|p| !p.ends_with("foundation/src/lock.rs"));
         let mut seen: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut twice = Vec::new();
         for f in files {

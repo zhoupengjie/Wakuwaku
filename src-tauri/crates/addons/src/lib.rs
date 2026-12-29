@@ -228,17 +228,17 @@ mod tests {
     #[test]
     fn the_examples_read() {
         for id in ["tally", "rain-alert", "agent-board"] {
-            let m = read_manifest(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/plugins").join(id), id).unwrap();
+            let m = read_manifest(&waku_fixtures::root().join("examples/plugins").join(id), id).unwrap();
             assert!(m.runs(), "{id}");
         }
-        let rain = read_manifest(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/plugins/rain-alert"), "rain-alert").unwrap();
+        let rain = read_manifest(&waku_fixtures::root().join("examples/plugins/rain-alert"), "rain-alert").unwrap();
         assert_eq!(rain.perms.net, ["api.open-meteo.com", "geocoding-api.open-meteo.com"]);
         assert!(rain.perms.notify && !rain.perms.agents);
         // The one with a view of its own: the agents alone, and its view's files there.
-        let board = read_manifest(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/plugins/agent-board"), "agent-board").unwrap();
+        let board = read_manifest(&waku_fixtures::root().join("examples/plugins/agent-board"), "agent-board").unwrap();
         assert_eq!((board.view.as_deref(), board.sizes.clone()), (Some("view.html"), vec!["s", "m", "l"]));
         assert!(board.perms.agents && board.perms.net.is_empty() && !board.perms.notify && !board.perms.hardware);
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/plugins/agent-board");
+        let folder = waku_fixtures::root().join("examples/plugins/agent-board");
         // Line-ending agnostic: a checkout with core.autocrlf=true has the
         // example's view.html in CRLF, view_page keeps the file's own endings.
         let html = std::fs::read_to_string(folder.join("view.html")).unwrap().replace("\r\n", "\n");

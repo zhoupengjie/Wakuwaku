@@ -161,7 +161,7 @@ fn the_zip_is_unpacked_inside_its_folder_alone() {
 fn zips_made_by_windows_tools_unpack() {
     let exe = "MZ not a real exe ".repeat(300);
     for (file, files) in [("bsdtar.zip", 3), ("compress-archive.zip", 3)] {
-        let bytes = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/fixtures/lhm").join(file)).unwrap();
+        let bytes = std::fs::read(waku_fixtures::fixtures().join("lhm").join(file)).unwrap();
         let dir = scratch(file);
         assert_eq!(zip::extract(&bytes, &dir), Ok(files), "{file}");
         assert_eq!(std::fs::read_to_string(dir.join("LibreHardwareMonitor.exe")).unwrap(), exe, "{file}");

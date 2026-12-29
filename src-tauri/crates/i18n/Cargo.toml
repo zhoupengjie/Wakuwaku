@@ -7,3 +7,6 @@ publish = false
 
 [dependencies]
 sys-locale.workspace = true
+
+[dev-dependencies]
+waku-fixtures = { path = "../fixtures" }

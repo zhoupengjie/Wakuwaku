@@ -40,29 +40,17 @@ mod tests {
     #[test]
     fn every_word_the_program_asks_for_is_there() {
         let mut asked = Vec::new();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut dirs = vec![root.join("src"), root.join("crates")];
-        while let Some(dir) = dirs.pop() {
-            for entry in std::fs::read_dir(dir).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    dirs.push(path);
+        for path in waku_fixtures::rust_sources().into_iter().filter(|p| !p.ends_with("i18n/src/lib.rs")) {
+            let code = std::fs::read_to_string(&path).unwrap();
+            let is_key = |k: &&str| k.contains('.') && k.starts_with(|c: char| c.is_ascii_lowercase()) && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '.');
+            for (at, _) in code.match_indices("t(") {
+                // t( itself, not assert( or format(.
+                if code[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
                     continue;
                 }
-                if path.extension().is_none_or(|x| x != "rs") || path.ends_with("i18n/src/lib.rs") {
-                    continue;
-                }
-                let code = std::fs::read_to_string(&path).unwrap();
-                let is_key = |k: &&str| k.contains('.') && k.starts_with(|c: char| c.is_ascii_lowercase()) && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '.');
-                for (at, _) in code.match_indices("t(") {
-                    // t( itself, not assert( or format(.
-                    if code[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
-                        continue;
-                    }
-                    let call = &code[at + 2..code[at..].find(')').map_or(code.len(), |end| at + end)];
-                    if let Some(key) = call.split('"').nth(1).filter(is_key) {
-                        asked.push(key.to_string());
-                    }
+                let call = &code[at + 2..code[at..].find(')').map_or(code.len(), |end| at + end)];
+                if let Some(key) = call.split('"').nth(1).filter(is_key) {
+                    asked.push(key.to_string());
                 }
             }
         }

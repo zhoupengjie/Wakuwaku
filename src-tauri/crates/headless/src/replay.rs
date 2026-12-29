@@ -22,7 +22,7 @@
 // Each session's id is the fixture's own (replay-...): what agent-core
 // remembers of a session (its project, DSH's whose, Reasonix's asks) is kept
 // for the whole test run.
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
@@ -32,9 +32,7 @@ use waku_agents::hook::{event_for, read_event};
 use waku_agents::state::{Hold, IDLE_HIDE_MIN};
 use waku_runtime::{Sessions, SessionCommand, Snapshot};
 
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join("test").join("fixtures")
-}
+use waku_fixtures::fixtures;
 
 fn folder() -> PathBuf {
     fixtures().join("replay")

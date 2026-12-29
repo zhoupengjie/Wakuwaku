@@ -26,4 +26,5 @@ objc2.workspace = true
 libc.workspace = true
 
 [dev-dependencies]
+waku-fixtures = { path = "../fixtures" }
 waku-assets = { path = "../assets", features = ["test-support"] }

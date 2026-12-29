@@ -709,7 +709,7 @@ mod tests {
     // is declared, changed or dropped here, then look at git diff.
     #[test]
     fn the_pages_config_is_written_from_here() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/shared/config.ts");
+        let path = waku_fixtures::root().join("src/shared/config.ts");
         let text = std::fs::read_to_string(&path).unwrap();
         let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let (from, to) = ("  // --- Declared in config.rs (written from it: cargo test -p waku-settings config, CONFIG_TS_BLESS=1) ---", "  // --- The pages' own ---");

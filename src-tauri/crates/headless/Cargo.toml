@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+waku-fixtures = { path = "../fixtures" }
 waku-runtime = { path = "../runtime" }
 waku-agents = { path = "../agents" }
 agent-core.workspace = true

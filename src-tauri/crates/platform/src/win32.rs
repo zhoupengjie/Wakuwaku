@@ -350,16 +350,6 @@ mod tests {
     // here. Read from her source, as lock.rs reads her locks' names.
     #[test]
     fn each_call_is_declared_once() {
-        fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-            for e in std::fs::read_dir(dir).unwrap().flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    walk(&p, out);
-                } else if p.extension().is_some_and(|x| x == "rs") {
-                    out.push(p);
-                }
-            }
-        }
         // The calls a file declares: the fn lines inside its extern blocks.
         fn declared(text: &str) -> Vec<String> {
             let mut names = Vec::new();
@@ -379,10 +369,8 @@ mod tests {
             }
             names
         }
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
-        let mut files = Vec::new();
-        walk(&src.join("src"), &mut files);
-        walk(&src.join("crates"), &mut files);
+        let src = waku_fixtures::root().join("src-tauri");
+        let mut files = waku_fixtures::rust_sources();
         // Here first, so one declared here and in a part is said as the part's.
         files.sort_by_key(|f| (!f.ends_with("win32.rs"), f.clone()));
         let mut seen: std::collections::HashMap<String, String> = std::collections::HashMap::new();

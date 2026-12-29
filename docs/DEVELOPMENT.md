@@ -191,6 +191,7 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/win/presses.rs  列表开着时看别处的点击（低级鼠标钩子），点外面就关
       src/win/apps.rs     按应用 id 向 shell 要应用的名字和图标
       src/embed.rs        探测 Windows 任务栏并嵌入胶囊
+    fixtures/             测试和无界面回放共用的样例定位、工作区源码扫描。可用 WAKUWAKU_TEST_ROOT 指向隔离测试目录
   src/
     main.rs               桌面入口，组装各模块
     launch.rs             先分发守护进程、传感器和 Agent Hook，桌面进程取得独占端口再启动

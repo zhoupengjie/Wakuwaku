@@ -17,4 +17,5 @@ http.workspace = true
 ureq.workspace = true
 
 [dev-dependencies]
+waku-fixtures = { path = "../fixtures" }
 waku-assets = { path = "../assets", features = ["test-support"] }

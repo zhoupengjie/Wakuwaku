@@ -8,3 +8,6 @@ publish = false
 [dependencies]
 waku-foundation = { path = "../foundation" }
 serde_json.workspace = true
+
+[dev-dependencies]
+waku-fixtures = { path = "../fixtures" }

@@ -8,3 +8,6 @@ publish = false
 [features]
 # Turn lock diagnostics into test failures even across crate boundaries.
 strict-locks = []
+
+[dev-dependencies]
+waku-fixtures = { path = "../fixtures" }

@@ -4257,6 +4257,7 @@ dependencies = [
  "sha2",
  "ureq",
  "waku-assets",
+ "waku-fixtures",
  "waku-foundation",
  "waku-network",
  "waku-settings",
@@ -4347,8 +4348,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-fixtures"
+version = "0.4.5"
+
+[[package]]
 name = "waku-foundation"
 version = "0.4.5"
+dependencies = [
+ "waku-fixtures",
+]
 
 [[package]]
 name = "waku-headless"
@@ -4358,6 +4366,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "waku-agents",
+ "waku-fixtures",
  "waku-runtime",
 ]
 
@@ -4366,6 +4375,7 @@ name = "waku-i18n"
 version = "0.4.5"
 dependencies = [
  "sys-locale",
+ "waku-fixtures",
 ]
 
 [[package]]
@@ -4421,6 +4431,7 @@ dependencies = [
  "sha2",
  "ureq",
  "waku-assets",
+ "waku-fixtures",
  "waku-foundation",
  "waku-network",
  "waku-platform",
@@ -4451,6 +4462,7 @@ dependencies = [
  "security-framework",
  "serde_json",
  "tauri-winrt-notification",
+ "waku-fixtures",
  "waku-foundation",
  "windows-core",
  "winreg",
@@ -4467,6 +4479,7 @@ dependencies = [
  "serde_json",
  "ureq",
  "url",
+ "waku-fixtures",
  "waku-foundation",
  "waku-network",
  "waku-platform",
@@ -4491,6 +4504,7 @@ name = "waku-settings"
 version = "0.4.5"
 dependencies = [
  "serde_json",
+ "waku-fixtures",
  "waku-foundation",
 ]
 

@@ -707,7 +707,7 @@ pub(crate) mod tests {
     // scripts were still in the repository, by a record.ps1 gone with them):
     // each post's seconds since it started, and its body.
     pub fn golden(name: &str) -> (Vec<(f64, Value)>, Vec<String>) {
-        let path = format!("{}/../../../test/fixtures/plugins/ps/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let path = waku_fixtures::fixtures().join("plugins/ps").join(format!("{name}.json"));
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         // ConvertTo-Json writes a list of one as the one.
         let list = |v: &Value| match v {
@@ -787,7 +787,7 @@ pub(crate) mod tests {
             routes
                 .iter()
                 .map(|(at, status, file)| {
-                    let body = std::fs::read_to_string(format!("{}/../../../test/fixtures/plugins/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+                    let body = std::fs::read_to_string(waku_fixtures::fixtures().join("plugins").join(file)).unwrap();
                     let status = *status;
                     (at.to_string(), Box::new(move || (status, body.clone())) as Route)
                 })

@@ -221,7 +221,7 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> Value {
-        serde_json::from_str(&std::fs::read_to_string(format!("{}/../../../test/fixtures/plugins/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap()
+        serde_json::from_str(&std::fs::read_to_string(waku_fixtures::fixtures().join("plugins").join(name)).unwrap()).unwrap()
     }
 
     // The widget as weather.ps1 posted it for the same answers from

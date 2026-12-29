@@ -88,24 +88,20 @@ agent-hub.workspace = true
 tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset", "macos-private-api"] }
 serde.workspace = true
 serde_json.workspace = true
-sys-locale.workspace = true
 ureq.workspace = true
 # The taskbar's tray icons, drawn into PNGs for its page (taskbar.rs); both
 # already in the tree, under Tauri.
 png.workspace = true
 base64.workspace = true
-# The SHA-256 of an update downloaded (updates.rs); already in the tree, under Tauri.
-sha2.workspace = true
 # Tauri's async runtime made with fewer threads (main.rs); already in the tree, under Tauri.
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 # The standalone taskbar embedding probe hosts its own test page.
 tiny_http.workspace = true
-waku-platform = { path = "crates/platform", features = ["test-support"] }
-waku-assets = { path = "crates/assets", features = ["test-support"] }
 # A dependency is not built with cfg(test) when its caller is tested.
 waku-foundation = { path = "crates/foundation", features = ["strict-locks"] }
+
 [patch.crates-io]
 # tiny_http 0.12.0 with its connections' failures dropped, not panicked on
 # (vendor/tiny_http/README.md); 0.12.0 is the latest there is, and its master
@@ -127,7 +123,7 @@ strip = true
 
 [target."cfg(windows)".dependencies]
 winreg.workspace = true
-# WebView2's ProcessFailed: her pages' renderer gone (crash/win.rs); both
+# WebView2's ProcessFailed: her pages' renderer gone (crash.rs); both
 # already in the tree, under Tauri.
 webview2-com = "0.39"
 windows-core.workspace = true
@@ -144,14 +140,6 @@ windows.workspace = true
 # and the screen's notch; both already in the tree, under Tauri.
 objc2.workspace = true
 objc2-foundation.workspace = true
-# Notification permission and delivery (notify.rs) hand UIKit-style completion
-# blocks to UserNotifications; already in the tree, under Tauri.
+# Desktop widgets wait for AppKit on the main queue (desk/mac.rs).
 block2.workspace = true
-# IOKit's power sources' dictionaries (widgets.rs sys::power); already in the
-# tree, under Tauri.
-core-foundation.workspace = true
-
-[target."cfg(unix)".dependencies]
-# The local time off Windows (widgets.rs local_now: localtime_r); already in
-# the tree, under Tauri.
 libc.workspace = true

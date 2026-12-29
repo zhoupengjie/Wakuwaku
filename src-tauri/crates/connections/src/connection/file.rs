@@ -10,14 +10,7 @@ pub fn backup_of(file: &Path) -> PathBuf {
     PathBuf::from(format!("{}.wakuwaku.bak", file.display()))
 }
 
-// A path as the person reads it: ~ for the home folder when it is under it.
-pub fn shown_path(file: &Path) -> String {
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from);
-    match home.as_deref().filter(|h| !h.as_os_str().is_empty()).and_then(|h| file.strip_prefix(h).ok()) {
-        Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
-        None => file.display().to_string(),
-    }
-}
+pub use crate::data::shown_path;
 
 // A JSON settings file: {} when there is none, Err when unreadable.
 // A file as last read, kept while its size and time stay (a look at the

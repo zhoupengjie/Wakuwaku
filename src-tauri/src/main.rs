@@ -63,7 +63,7 @@ mod crash;
 mod desk;
 use waku_platform::detach;
 mod embed;
-use waku_assets::{fetch, zip};
+use waku_assets::fetch;
 use waku_platform::focus;
 #[cfg(windows)]
 use waku_platform::frameless;

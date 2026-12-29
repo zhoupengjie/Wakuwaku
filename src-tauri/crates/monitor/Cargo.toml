@@ -6,6 +6,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+waku-assets = { path = "../assets" }
+waku-network = { path = "../network" }
 waku-foundation = { path = "../foundation" }
 waku-settings = { path = "../settings" }
 waku-platform = { path = "../platform" }
@@ -22,3 +24,6 @@ winreg.workspace = true
 core-foundation.workspace = true
 objc2.workspace = true
 libc.workspace = true
+
+[dev-dependencies]
+waku-assets = { path = "../assets", features = ["test-support"] }

@@ -568,7 +568,7 @@ pub async fn settings_update(app: AppHandle, what: String) -> Value {
 #[tauri::command]
 pub async fn settings_lhm(app: AppHandle, what: String) -> Value {
     let sh = shared(&app);
-    crate::lhm_setup::act(&sh, &what);
+    crate::lhm_setup::act(sh.as_ref(), &what);
     snapshot(&sh)
 }
 

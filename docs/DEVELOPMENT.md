@@ -123,6 +123,7 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/sensors.rs      传感器辅助进程和采样
       src/monitor.rs      系统采样、监控卡片数据、内存、电池与网络统计
       src/wake.rs         监控线程的等待和唤醒
+      src/lhm_setup/      监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务
     mail/                 默认启用的邮件服务。关闭 mail 功能时桌面应用不依赖它
       src/lib.rs          邮件：找服务器（像 Thunderbird 那样）、IMAP（io-imap）、每个邮箱一个线程盯着收件箱、收件箱和读信、写信和发信（SMTP）、走代理、交给 Claude / Codex / Antigravity、密码存进凭据管理器
       src/host.rs         邮件向应用请求的服务和事件
@@ -173,6 +174,7 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/app_asks.rs     本机别的程序请用户批准（POST /ask）：挂着等面板上的批准或拒绝再回复，到期、撤回、看不见时回「没人回答」和原因；和验证码提醒一样接进确认面板（docs/WIDGETS.md）
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
+    lhm_setup.rs          监控安装所需的设置变更和对话框窗口句柄
     shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
     main_wait.rs          要等主线程回复的调用都从这里过：Tauri 的窗口 getter（hwnd、outer_position、outer_size、scale_factor、显示器、光标），建窗口、建菜单、弹菜单之前也先 check；不在主线程上时先问 lock.rs 的 none_held
     agents/               集中引用会话、连接、原生跳转与 Hook 客户端
@@ -203,7 +205,6 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     crash.rs              WebView2 故障回调和维护服务的桌面操作
     settings.rs           设置看到的快照、校验后的设置补丁（每个键的校验在 config.rs 的声明里，这里是其中有结构的那些校验函数）、设置的各个命令
     screen.rs             各个显示器的工作区、设备名（\\.\DISPLAY1）和标识（设置 homeDisplay 用它记她在哪块屏）
-    lhm_setup.rs          监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务
     winkeys.rs            任务栏的 Win 键：Win+1…9、Win+T、Win+B 从藏起来的 Windows 任务栏接过来（低级键盘钩子，自己的线程），按她的顺序
     plugins.rs            内置插件和第三方插件的设置检查、组件归属与运行入口
     market.rs             市场命令和后台任务入口

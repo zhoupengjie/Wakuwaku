@@ -9,7 +9,7 @@
 // turned on, but LHM 0.9.5 dropped them with .NET 10 (LibreHardwareMonitor
 // #2143): the web server is the one way into a current LHM.
 //
-// Read on the monitor's thread alone (widgets::Monitor::read), 300 ms at
+// Read on the monitor's thread alone (monitor::Monitor::read), 300 ms at
 // most, at most every 3 s while found (every 10 s while quiet), every 30 s
 // while not; a reading that fails once keeps the last, twice and it is not
 // found. Off, or never found, nothing in the monitor changes. Asked only
@@ -237,7 +237,7 @@ pub fn short(kind: Kind, v: f64) -> String {
         Kind::Clock => format!("{v:.0}M"),
         Kind::Data if v >= 1024.0 => one_or_none(v / 1024.0, "G"),
         Kind::Data => format!("{v:.0}M"),
-        Kind::Read | Kind::Write => crate::widgets::rate(v),
+        Kind::Read | Kind::Write => waku_widgets::rate(v),
     }
 }
 
@@ -251,7 +251,7 @@ fn long(kind: Kind, v: Option<f64>) -> String {
         Kind::Fan => format!("{v:.0} RPM"),
         Kind::Clock => format!("{v:.0} MHz"),
         Kind::Data => format!("{v:.0} MB"),
-        Kind::Read | Kind::Write => format!("{}/s", crate::widgets::rate(v)),
+        Kind::Read | Kind::Write => format!("{}/s", waku_widgets::rate(v)),
     }
 }
 
@@ -304,7 +304,7 @@ static READ_NOW: AtomicBool = AtomicBool::new(false);
 pub fn ask_now() {
     ASKED_AGAIN.fetch_add(1, Ordering::SeqCst);
     READ_NOW.store(true, Ordering::SeqCst);
-    crate::loops::wake_monitor();
+    crate::wake::wake_monitor();
 }
 
 // Whether a reading is wanted now (ask_now), for the monitor's thread.
@@ -494,7 +494,7 @@ mod tests {
     use super::*;
 
     fn fixture() -> Value {
-        serde_json::from_str(include_str!("../../test/fixtures/lhm/data.json")).unwrap()
+        serde_json::from_str(include_str!("../../../../test/fixtures/lhm/data.json")).unwrap()
     }
 
     #[test]
@@ -600,7 +600,7 @@ mod tests {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let body = include_str!("../../test/fixtures/lhm/data.json");
+        let body = include_str!("../../../../test/fixtures/lhm/data.json");
         std::thread::spawn(move || {
             for stream in listener.incoming().take(3) {
                 let mut stream = stream.unwrap();

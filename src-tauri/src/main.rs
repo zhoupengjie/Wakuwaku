@@ -68,13 +68,13 @@ use waku_platform::focus;
 #[cfg(windows)]
 use waku_platform::frameless;
 mod fullscreen;
-mod gpu;
-mod hw;
+use waku_monitor::gpu;
+use waku_monitor::hw;
 use waku_i18n as i18n;
 use waku_platform::icons;
 use waku_platform::inputs;
 mod island;
-mod lhm;
+use waku_monitor::lhm;
 mod lhm_setup;
 use waku_foundation::lock;
 mod main_wait;
@@ -95,7 +95,7 @@ use waku_platform::pri;
 use waku_network::proxy;
 mod screen;
 use waku_platform::scripts;
-mod sensors;
+use waku_monitor::sensors;
 mod server;
 mod settings;
 mod shared;
@@ -110,7 +110,7 @@ mod tray;
 mod updates;
 use waku_platform::wallpaper;
 mod webview;
-mod widgets;
+use waku_widgets as widgets;
 #[cfg(windows)]
 use waku_platform::win32;
 mod winkeys;
@@ -159,7 +159,7 @@ fn main() {
     // Printed (the exe has no console of its own: piped, or redirected),
     // and written to a file when one is named after it.
     if let Some(at) = args.iter().position(|a| a == hw::DUMP_FLAG) {
-        let dump = serde_json::to_string_pretty(&widgets::hw_dump()).unwrap_or_default();
+        let dump = serde_json::to_string_pretty(&waku_monitor::monitor::hw_dump()).unwrap_or_default();
         println!("{dump}");
         if let Some(file) = args.get(at + 1) {
             let _ = std::fs::write(file, &dump);
@@ -439,7 +439,7 @@ fn main() {
             paper::start();
             notify::register(&dir);
 
-            let today = widgets::Today::load(&dir, &widgets::local_date());
+            let today = widgets::Today::load(&dir, &waku_platform::calendar::local_date());
             // The hub's token in her data folder; one she could not keep there
             // is hers alone this run, and /v1 asks for it of everybody.
             let hub_folder = dir.join("agent-hub");

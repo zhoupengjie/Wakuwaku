@@ -7,19 +7,9 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::{bars, desk, fullscreen, hw, island, lhm, mail, now_ms, pet, plugins, power, screen, settings, spawn_named, widgets, Shared};
+use crate::{bars, desk, fullscreen, hw, island, lhm, mail, now_ms, pet, plugins, power, screen, settings, spawn_named, Shared};
 use crate::agents::tokens;
-use crate::lock::Lock;
-
-// The monitor's thread woken from its wait (setup): its settings changed
-// (Shared::change), the quiet began or ended (Shared::check_quiet).
-static MONITOR_WAKE: (Lock<bool>, std::sync::Condvar) = (Lock::new("loops::MONITOR_WAKE", false), std::sync::Condvar::new());
-
-pub(crate) fn wake_monitor() {
-    let (woken, cv) = &MONITOR_WAKE;
-    *woken.lock().unwrap() = true;
-    cv.notify_one();
-}
+pub(crate) use waku_monitor::wake::wake_monitor;
 
 // The pointer's loop woken from its wait (setup): Ctrl pressed or let go
 // (desk/, its keyboard hook), so the desktop takes or lets go of the
@@ -85,13 +75,13 @@ pub fn widgets(sh: &Arc<Shared>) {
             if tokens_at.is_none_or(|t| t.elapsed() >= tokens::EVERY) || unread("tokens") {
                 tokens_at = Some(std::time::Instant::now());
                 let count = watcher.is_widget_wanted("tokens").then(|| {
-                    tokens.update(&dirs, widgets::local_midnight(), &widgets::local_date());
+                    tokens.update(&dirs, waku_platform::calendar::local_midnight(), &waku_platform::calendar::local_date());
                     tokens::words(tokens.count())
                 });
                 built_in("tokens", count);
             }
             // A new day: today's counts start again.
-            if watcher.today.lock().unwrap().date != widgets::local_date() {
+            if watcher.today.lock().unwrap().date != waku_platform::calendar::local_date() {
                 watcher.count_today(|_| {});
             }
             // The plugins she runs: started, stopped, started again
@@ -116,14 +106,14 @@ pub fn monitor(sh: &Arc<Shared>) {
     let monitored = sh.clone();
     spawn_named("monitor", move || {
         power::thread_eco();
-        let mut monitor = widgets::Monitor::new();
+        let mut monitor = waku_monitor::monitor::Monitor::new();
         let mut next = std::time::Instant::now();
         // Read with the settings open since they last opened.
         let mut watching_listed = false;
         let mut was = (false, Value::Null, false, false);
         loop {
             let setting = json!([monitored.config().monitor.clone(), monitored.config().monitor_source.clone()]);
-            let mut watching = widgets::Watching::from(&setting[0], &setting[1]);
+            let mut watching = waku_monitor::monitor::Watching::from(&setting[0], &setting[1]);
             // On in the island, or put on the taskbar (its widget there).
             let (on, quiet) = (monitored.is_widget_wanted("monitor"), monitored.is_quiet());
             let listing = monitored.settings_open();
@@ -174,10 +164,7 @@ pub fn monitor(sh: &Arc<Shared>) {
             watching_listed &= listing;
             // Off, till it is turned on.
             let wait = if on { next.saturating_duration_since(std::time::Instant::now()) } else { Duration::from_secs(3600) };
-            let (woken, cv) = &MONITOR_WAKE;
-            let guard = woken.lock().unwrap();
-            let (mut guard, _) = guard.wait_timeout_while(cv, wait, |w| !*w).unwrap();
-            *guard = false;
+            waku_monitor::wake::wait_monitor(wait);
         }
     });
 }

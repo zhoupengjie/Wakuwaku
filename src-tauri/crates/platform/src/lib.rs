@@ -22,3 +22,5 @@ pub mod pri;
 pub mod scripts;
 pub mod theme;
 pub mod wallpaper;
+pub mod scheduler;
+pub mod calendar;

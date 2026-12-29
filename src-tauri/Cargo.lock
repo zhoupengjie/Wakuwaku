@@ -4308,6 +4308,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-monitor"
+version = "0.4.5"
+dependencies = [
+ "base64 0.22.1",
+ "core-foundation",
+ "libc",
+ "objc2",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "waku-foundation",
+ "waku-platform",
+ "waku-settings",
+ "waku-widgets",
+ "winreg",
+]
+
+[[package]]
 name = "waku-network"
 version = "0.4.5"
 dependencies = [
@@ -4356,6 +4374,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-widgets"
+version = "0.4.5"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "wakuwaku"
 version = "0.4.5"
 dependencies = [
@@ -4387,10 +4412,12 @@ dependencies = [
  "waku-connections",
  "waku-foundation",
  "waku-i18n",
+ "waku-monitor",
  "waku-network",
  "waku-platform",
  "waku-runtime",
  "waku-settings",
+ "waku-widgets",
  "webview2-com",
  "windows",
  "windows-core",

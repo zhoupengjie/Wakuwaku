@@ -485,7 +485,7 @@ impl Shared {
         let Some(out) = self.runtime.apply(ev, chain, now_ms()) else { return false };
         if out.turns > 0 || out.worked_ms > 0 {
             self.count_today(|t| {
-                t.begun(out.turns);
+                t.begun(out.turns, waku_platform::calendar::local_hour());
                 t.agy_turns += out.turns_without_approvals;
                 t.worked_ms += out.worked_ms;
             });
@@ -581,7 +581,7 @@ impl Shared {
     pub fn count_today(&self, change: impl FnOnce(&mut widgets::Today)) {
         let (words, detail) = {
             let mut today = self.today.lock().unwrap();
-            today.roll(&widgets::local_date());
+            today.roll(&waku_platform::calendar::local_date());
             change(&mut today);
             today.save(&self.dir);
             (today.words(), today.detail())

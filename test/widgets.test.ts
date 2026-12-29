@@ -6,7 +6,7 @@ import * as Widgets from '../src/pet/widgets.ts'
 import * as wcardsModule from '../src/pet/wcards.ts'
 
 test('every icon a widget may name has a drawing', () => {
-  const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'src-tauri', 'src', 'widgets.rs'), 'utf8')
+  const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'src-tauri', 'crates', 'widgets', 'src', 'lib.rs'), 'utf8')
   const names = [...text.match(/pub const ICONS: \[&str; \d+\] = \[([^\]]*)\]/)[1].matchAll(/"(\w+)"/g)].map(m => m[1])
   assert.ok(names.length > 10, `found only ${names.length} icons: the scan is broken`)
   for (const name of names) assert.ok(Widgets.ICONS[name], name)

@@ -104,6 +104,8 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/audio.rs        Windows 音频接口
       src/pri.rs          Windows 应用资源索引
       src/theme.rs        界面主题与强调色
+      src/calendar.rs     取本地日期、时间和当天零点
+      src/scheduler.rs    系统计划任务和本次登录时长
     connections/          Agent 安装与连接状态、桥接和用量记录
       src/connection/     每家 agent 一个文件，装、移除、看状态：claude.rs（插件、settings.json 里的 hooks）、codex.rs（hooks.json、信任）、agy.rs（hooks.json）、opencode.rs（插件文件）、omp.rs（扩展）、zcode.rs（config.json）、dsh.rs（插件和补丁文件，插件有没有被加载；DSH 自己的 hook 桥）、reasonix.rs（全局 settings.json）；file.rs 是它们共用的读写和备份，versions.rs 是各 agent 文件里写着的版本，mod.rs 是它们共有的（连上没有、写失败的原因）
       src/dsh_bridge.rs   DeepSeek Harness 自己的 hook 桥：装、看状态、修（connection/dsh.rs 决定走插件还是走桥）
@@ -112,6 +114,15 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/events.rs       宠物和岛共用的页面事件名、消息体和可见性规则
       src/sessions.rs     会话快照与时间推进，桌面与回放共用
       src/prompts.rs      各请求的超时上限、取消、决策和交还
+    widgets/              小组件协议、渲染数据、所有者、过期和每日统计
+      src/lib.rs          岛上的插件（第一层）：脚本发来的、内置的（今天、今天的 token、监控），什么时候冒头；她自己插件的按钮（actions）
+    monitor/              硬件采样和传感器服务
+      src/gpu.rs          她那块屏由哪块显卡输出（D3DKMT），WebView2 就在那块上渲染
+      src/hw.rs           系统自带硬件计数器和传感器
+      src/lhm.rs          通过 LibreHardwareMonitor 网页服务读取监控值
+      src/sensors.rs      传感器辅助进程和采样
+      src/monitor.rs      系统采样、监控卡片数据、内存、电池与网络统计
+      src/wake.rs         监控线程的等待和唤醒
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
@@ -148,11 +159,9 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     pointer.rs            两个窗口共用的点击穿透
     screen.rs             各个显示器的工作区、设备名（\\.\DISPLAY1）和标识（设置 homeDisplay 用它记她在哪块屏）
     logon.rs              开机自启：Run 的值和计划任务（任务栏和岛都有，Task Scheduler 的 COM）、这次登录是什么时候
-    lhm.rs, lhm_setup.rs  监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务
+    lhm_setup.rs          监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务
     fullscreen.rs         别的程序是否全屏（user32）
-    gpu.rs                她那块屏由哪块显卡输出（D3DKMT），WebView2 就在那块上渲染
     winkeys.rs            任务栏的 Win 键：Win+1…9、Win+T、Win+B 从藏起来的 Windows 任务栏接过来（低级键盘钩子，自己的线程），按她的顺序
-    widgets.rs            岛上的插件（第一层）：脚本发来的、内置的（今天、今天的 token、监控），什么时候冒头；她自己插件的按钮（actions）
     plugins.rs, plugins/  她替你跑的插件（天气、股票、番茄钟、倒计时、久坐提醒、CI、开发服务器、日历、正在播放）：开关、参数、在她自己的进程里按各自的节拍跑；卡片上的按钮按回给插件（act）；calendar/ 里是农历和节气（lunar.rs）、.ics 的解析（ics.rs），media.rs 读 Windows 的媒体会话（SMTC）
     addons/               第三方插件：从 .zip 装进 <数据目录>/plugins/<id>（校验、解压、原子换入）、注册表、manifest 校验、各插件在灵动岛页面的沙盒 iframe 里跑，用 wakuplugin:// 送文件。mod.rs 是常量和测试；manifest.rs 是 manifest 的读和校验，hosts.rs 是能访问哪些主机，registry.rs 是注册表和每个 id 的安装锁，running.rs 是岛的页面跑哪些，packages.rs 是包的检查、安装、卸载，storage.rs 是插件的存储，files.rs 是 wakuplugin:// 送文件，page.rs 是插件从岛的页面要她做的事
     market.rs             插件市场：读目录（GitHub / Gitee 的 release「market」）、从市场装（大小和 SHA-256 对得上才交给 addons/）、每天看一次更新

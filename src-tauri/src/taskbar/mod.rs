@@ -305,7 +305,7 @@ pub fn taskbar_input(id: String) -> bool {
 // taskbar does (island.ts); empty where Windows has none.
 #[tauri::command]
 pub fn taskbar_battery_font() -> tauri::ipc::Response {
-    tauri::ipc::Response::new(crate::widgets::battery_font())
+    tauri::ipc::Response::new(waku_monitor::monitor::battery_font())
 }
 
 // Windows' own Task View pictures, for its button (island.ts, bar.ts): the

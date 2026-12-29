@@ -163,7 +163,7 @@ pub fn parse(text: &str, today: i64) -> Option<i64> {
 
 // The local calendar's ms since 1970 now, as the clock on the wall reads.
 pub fn local_ms() -> i64 {
-    let (y, m, d, ms) = crate::widgets::local_now();
+    let (y, m, d, ms) = waku_platform::calendar::local_now();
     days_from_civil(i64::from(y), i64::from(m), i64::from(d)) * DAY + ms as i64
 }
 

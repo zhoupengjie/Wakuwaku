@@ -40,7 +40,7 @@
 //            and only while the settings are open: never on the island.
 //   network, battery: the monitor's own (widgets.rs), listed here too.
 //
-// Read on the monitor's thread alone, as it reads the rest (widgets::Monitor):
+// Read on the monitor's thread alone, as it reads the rest (monitor::Monitor):
 // only what is shown, or everything while the settings are open (their
 // sensor list); a group of counters not wanted for ten minutes is closed.
 // Without Windows (macOS) there is nothing to read here and nothing changes.
@@ -267,7 +267,7 @@ fn num(v: f64) -> String {
 
 // A number of bytes a second in the settings' list: 512 B/s, 8.4 KB/s, 1.2 MB/s.
 fn long_rate(v: f64) -> String {
-    let short = crate::widgets::rate(v);
+    let short = waku_widgets::rate(v);
     match short.strip_suffix('B') {
         Some(b) => format!("{b} B/s"),
         None => format!("{} {}B/s", &short[..short.len() - 1], &short[short.len() - 1..]),
@@ -1823,7 +1823,7 @@ mod tests {
     // both languages.
     #[test]
     fn its_words_are_in_both_languages() {
-        let strings = include_str!("../../src/shared/i18n.ts");
+        let strings = include_str!("../../../../src/shared/i18n.ts");
         let keys = ["hw.load", "hw.clock", "hw.fastest", "hw.temp", "hw.coreClock", "hw.vram", "hw.shared", "hw.fan", "hw.inUseShare", "hw.inUse", "hw.available", "hw.cached", "hw.committed", "hw.active", "hw.read", "hw.write", "hw.down", "hw.up", "hw.charge", "hw.charging", "hw.cores", "hw.vramTotal", "hw.memTotal"];
         for key in keys {
             assert_eq!(strings.matches(&format!("'{key}':")).count(), 2, "{key}");

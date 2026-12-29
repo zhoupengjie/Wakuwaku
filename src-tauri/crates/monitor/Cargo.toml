@@ -1,0 +1,24 @@
+[package]
+name = "waku-monitor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-foundation = { path = "../foundation" }
+waku-settings = { path = "../settings" }
+waku-platform = { path = "../platform" }
+waku-widgets = { path = "../widgets" }
+serde_json.workspace = true
+sha2.workspace = true
+base64.workspace = true
+ureq.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation.workspace = true
+objc2.workspace = true
+libc.workspace = true

@@ -65,7 +65,7 @@ pub(super) fn call(sh: &Shared, id: &str, what: &str, a: &Value) -> Value {
         }
         "storage" => storage(&sh.dir, id, s("op").unwrap_or(""), s("key"), a.get("value").cloned()).map(|value| json!({ "value": value })),
         "notify" if perms.notify => notify(sh, id, s("text").unwrap_or("")),
-        "hardware" if perms.hardware => Ok(crate::widgets::reading_now()),
+        "hardware" if perms.hardware => Ok(waku_monitor::monitor::reading_now()),
         "notify" | "hardware" => Err(format!("no {what} permission")),
         _ => Err(format!("{what}: not a plugin's asking")),
     };

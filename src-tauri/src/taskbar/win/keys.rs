@@ -71,7 +71,7 @@ pub(super) fn keys_loop(sh: Arc<Shared>, asks: Receiver<Ask>) {
     let using = || Value::Object(tasks::in_use().into_iter().map(|(what, names)| (what.to_string(), json!(names))).collect());
     // The Wi-Fi's bars only while it is the way out (tasks::wifi_bars).
     let bars = |net: &str| if net == "wifi" { tasks::wifi_bars() } else { None };
-    let (mut net, mut used, mut battery) = (tasks::net(), using(), crate::widgets::battery_state());
+    let (mut net, mut used, mut battery) = (tasks::net(), using(), waku_monitor::monitor::battery_state());
     let mut wifi = bars(net);
     let (mut native, mut volume, mut front, mut shift_was) = (None, None, 0isize, false);
     let (mut looks, mut now_asked) = (0u32, false);
@@ -81,7 +81,7 @@ pub(super) fn keys_loop(sh: Arc<Shared>, asks: Receiver<Ask>) {
             net = tasks::net();
             wifi = bars(net);
             used = using();
-            battery = crate::widgets::battery_state();
+            battery = waku_monitor::monitor::battery_state();
             crate::inputs::set_size(icon_px(&sh));
         }
         let keys = tasks::keys_cheap();

@@ -50,6 +50,8 @@ authors = ["Pengjie Zhou"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+waku-monitor = { path = "crates/monitor" }
+waku-widgets = { path = "crates/widgets" }
 waku-runtime = { path = "crates/runtime" }
 waku-connections = { path = "crates/connections" }
 waku-platform = { path = "crates/platform" }

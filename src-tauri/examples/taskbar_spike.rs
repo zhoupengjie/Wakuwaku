@@ -39,9 +39,7 @@ mod data {
 use waku_foundation::lock;
 // Windows' calls its parts share are win32.rs's.
 #[cfg(windows)]
-#[path = "../src/win32.rs"]
-#[allow(dead_code)]
-mod win32;
+use waku_platform::win32;
 #[path = "../src/systray/mod.rs"]
 #[allow(dead_code)]
 mod systray;

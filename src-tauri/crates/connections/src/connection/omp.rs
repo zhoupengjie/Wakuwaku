@@ -14,7 +14,7 @@
 use super::*;
 
 pub const OMP_FILE: &str = "wakuwaku.ts";
-const OMP_SOURCE: &str = include_str!("../../../../integrations/omp/wakuwaku.ts");
+const OMP_SOURCE: &str = include_str!("../../../../../integrations/omp/wakuwaku.ts");
 
 pub(super) fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)

@@ -94,7 +94,7 @@ pub fn launch_command() -> String {
 }
 
 // A path as Windows compares them: one slash, any case.
-pub(crate) fn same_path(p: &str) -> String {
+pub fn same_path(p: &str) -> String {
     if cfg!(windows) { p.replace('\\', "/").to_lowercase() } else { p.to_string() }
 }
 

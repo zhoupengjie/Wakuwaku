@@ -4273,6 +4273,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-connections"
+version = "0.4.5"
+dependencies = [
+ "agent-core",
+ "ruzstd",
+ "serde_json",
+ "sha2",
+ "waku-foundation",
+ "waku-platform",
+ "waku-settings",
+]
+
+[[package]]
 name = "waku-foundation"
 version = "0.4.5"
 
@@ -4304,6 +4317,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-platform"
+version = "0.4.5"
+dependencies = [
+ "core-foundation",
+ "libc",
+ "objc2",
+ "serde_json",
+ "waku-foundation",
+ "windows-core",
+]
+
+[[package]]
 name = "waku-settings"
 version = "0.4.5"
 dependencies = [
@@ -4329,7 +4354,6 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "png 0.17.16",
- "ruzstd",
  "security-framework",
  "serde",
  "serde_json",
@@ -4343,9 +4367,11 @@ dependencies = [
  "ureq",
  "waku-agents",
  "waku-assets",
+ "waku-connections",
  "waku-foundation",
  "waku-i18n",
  "waku-network",
+ "waku-platform",
  "waku-settings",
  "webview2-com",
  "windows",

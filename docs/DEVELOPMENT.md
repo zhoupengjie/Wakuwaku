@@ -85,17 +85,21 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/app_asks.rs     其他应用的审批校验、排队、撤回、超时与去重
     headless/             不启动 Tauri 的回放命令。用 cargo run -p waku-headless -- --list 列出记录，传入名字看逐步结果，Windows 上用 --verify 比对全部记录
       src/replay.rs           重放测试：test/fixtures/replay 里每家 agent 的一串事件，走 /hook 的那段（hook.rs 的 read_event、event_for）进 state.rs，每一步的 AgentEvent、它对她的会话做了什么（outcome）、之后她的会话和显示的那个、单独一份 registry（/v1/sessions 看到的：没有「看过」）和存着的比
+    platform/             平台服务。jump 分别编译 Windows 和 macOS 的进程与窗口实现
+      src/win32.rs        不止一个模块调用的 Windows 函数（user32、kernel32、gdi32、ole32……）和它们用到的结构体（Hwnd、Handle、Rect、Point、Msg……），各声明一次，用的地方 `use crate::win32::{…}`。只有一个模块调用的留在那个模块里；第二个模块要用时搬过来（它的测试从源码里查：同一个函数不能在两个文件里声明）。examples/ 也使用同一份声明
+      src/jump.rs         点会话就到它的窗口：会话的进程链、找窗口、叫到前面、桌面版的会话链接
+      src/app_id.rs       Windows 进程的应用标识和 COM 初始化
+    connections/          Agent 安装与连接状态、桥接和用量记录
+      src/connection/     每家 agent 一个文件，装、移除、看状态：claude.rs（插件、settings.json 里的 hooks）、codex.rs（hooks.json、信任）、agy.rs（hooks.json）、opencode.rs（插件文件）、omp.rs（扩展）、zcode.rs（config.json）、dsh.rs（插件和补丁文件，插件有没有被加载；DSH 自己的 hook 桥）、reasonix.rs（全局 settings.json）；file.rs 是它们共用的读写和备份，versions.rs 是各 agent 文件里写着的版本，mod.rs 是它们共有的（连上没有、写失败的原因）
+      src/dsh_bridge.rs   DeepSeek Harness 自己的 hook 桥：装、看状态、修（connection/dsh.rs 决定走插件还是走桥）
+      src/tokens.rs       今天的 token：读 Claude Code、Codex、Antigravity、omp、DeepSeek Harness 和 Reasonix 自己的会话记录
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             各部分共享的 Shared（设置、会话的心情、各窗口的状态、等着的确认、插件、邮件，各有一把锁）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
     main_wait.rs          要等主线程回复的调用都从这里过：Tauri 的窗口 getter（hwnd、outer_position、outer_size、scale_factor、显示器、光标），建窗口、建菜单、弹菜单之前也先 check；不在主线程上时先问 lock.rs 的 none_held
     agents/               桌面进程接收 hook、管理接入、跳转与显示审批面板
-      connection/         每家 agent 一个文件，装、移除、看状态：claude.rs（插件、settings.json 里的 hooks）、codex.rs（hooks.json、信任）、agy.rs（hooks.json）、opencode.rs（插件文件）、omp.rs（扩展）、zcode.rs（config.json）、dsh.rs（插件和补丁文件，插件有没有被加载；DSH 自己的 hook 桥）、reasonix.rs（全局 settings.json）；file.rs 是它们共用的读写和备份，versions.rs 是各 agent 文件里写着的版本，mod.rs 是它们共有的（连上没有、写失败的原因）
       hooks.rs            她的 exe 当 agent 的 hook 跑（--wakuwaku-ensure-running、--wakuwaku-codex-hook，Antigravity、ZCode、DeepSeek Harness、Reasonix 的）：从 stdin 读事件交给端口，确认的回答打印回去，她不在时随会话启动她
-      dsh_bridge.rs       DeepSeek Harness 自己的 hook 桥：装、看状态、修（connection/dsh.rs 决定走插件还是走桥）
       app_asks.rs         本机别的程序请用户批准（POST /ask）：挂着等面板上的批准或拒绝再回复，到期、撤回、看不见时回「没人回答」和原因；和验证码提醒一样接进确认面板（docs/WIDGETS.md）
-      jump.rs             点会话就到它的窗口：会话的进程链、找窗口、叫到前面、桌面版的会话链接
-      tokens.rs           今天的 token：读 Claude Code、Codex、Antigravity、omp、DeepSeek Harness 和 Reasonix 自己的会话记录
     commands/             页面能调的命令（main.rs 里注册）：pet.rs 是她的窗口和两个页面共用的（ready、悬停、拖动、走路、菜单、确认的回答、键盘），island.rs 是岛的（展开、编辑任务栏、座位、让开、垫板、把她放出来、和 Windows 任务栏的交接），mod.rs 是别的（跳到会话、插件按钮、/debug/eval 的回答）；设置、副屏的条、桌面小工具、邮件、任务栏、插件的命令在各自的模块里
     loops.rs              她隔一会儿看一次的线程：鼠标（pointer）、插件（widgets）、监控（monitor）、全屏（fullscreen）、每半秒的 ticker；鼠标和监控的线程可以提前叫醒（wake_pointer、wake_monitor）
     webview.rs            WebView2 的启动参数（browser_args：在她那块屏的显卡上渲染等）和它放文件的地方
@@ -142,7 +146,6 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     addons/               第三方插件：从 .zip 装进 <数据目录>/plugins/<id>（校验、解压、原子换入）、注册表、manifest 校验、各插件在灵动岛页面的沙盒 iframe 里跑，用 wakuplugin:// 送文件。mod.rs 是常量和测试；manifest.rs 是 manifest 的读和校验，hosts.rs 是能访问哪些主机，registry.rs 是注册表和每个 id 的安装锁，running.rs 是岛的页面跑哪些，packages.rs 是包的检查、安装、卸载，storage.rs 是插件的存储，files.rs 是 wakuplugin:// 送文件，page.rs 是插件从岛的页面要她做的事
     market.rs             插件市场：读目录（GitHub / Gitee 的 release「market」）、从市场装（大小和 SHA-256 对得上才交给 addons/）、每天看一次更新
     packs.rs              资源包（宠物、壁纸）：装进 <数据目录>/pets/<id> 或 wallpapers/<id>（标上 pack.json，不碰你自己的同名宠物）、更新、卸载时退回默认宠物和留住桌面那一张
-    win32.rs              不止一个模块调用的 Windows 函数（user32、kernel32、gdi32、ole32……）和它们用到的结构体（Hwnd、Handle、Rect、Point、Msg……），各声明一次，用的地方 `use crate::win32::{…}`。只有一个模块调用的留在那个模块里；第二个模块要用时搬过来（它的测试从源码里查：同一个函数不能在两个文件里声明）。examples/ 里用 `#[path]` 引源文件的例子也要带上它
     scripts.rs            写出 waku 给终端用；邮件的 agent 启动 PowerShell 脚本时用的引号和 job object
     mail.rs, mail/        邮件：找服务器（像 Thunderbird 那样）、IMAP（io-imap）、每个邮箱一个线程盯着收件箱、收件箱和读信、写信和发信（SMTP）、走代理、交给 Claude / Codex / Antigravity、密码存进凭据管理器
     notify.rs             系统通知（登记 AppUserModelId 后发 toast）

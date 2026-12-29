@@ -48,7 +48,7 @@ mod imp {
     use std::ffi::c_void;
 
     use super::{Keys, Task};
-    use crate::win32::{Guid, Handle, Hwnd, Point, Rect as WinRect, CloseHandle, CoInitializeEx, CreateWindowExW, DestroyIcon, DestroyWindow, DwmFlush, DwmSetWindowAttribute, EnumWindows, FindWindowExW, GetAsyncKeyState, GetClassNameW, GetCursorPos, GetFileVersionInfoSizeW, GetFileVersionInfoW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, OpenProcess, PostMessageW, QueryFullProcessImageNameW, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos, ShellExecuteW, ShowWindow, VerQueryValueW};
+    use crate::win32::{Guid, Handle, Hwnd, Point, Rect as WinRect, CloseHandle, CreateWindowExW, DestroyIcon, DestroyWindow, DwmFlush, DwmSetWindowAttribute, EnumWindows, FindWindowExW, GetAsyncKeyState, GetClassNameW, GetCursorPos, GetFileVersionInfoSizeW, GetFileVersionInfoW, GetForegroundWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, IsZoomed, OpenProcess, PostMessageW, QueryFullProcessImageNameW, SendMessageTimeoutW, SetForegroundWindow, SetWindowPos, ShellExecuteW, ShowWindow, VerQueryValueW};
 
     #[link(name = "imm32")]
     extern "system" {
@@ -116,15 +116,8 @@ mod imp {
     const PKEY_APP_USER_MODEL_ID: PropertyKey = PropertyKey { fmtid: Guid(0x9F4C_2855, 0x9F79, 0x4B39, [0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3]), pid: 5 };
     const VT_LPWSTR: u16 = 31;
 
-    thread_local! {
-        // COM on the thread that asks the shell (the buttons'), from its first
-        // question for as long as it runs.
-        static COM: i32 = unsafe { CoInitializeEx(std::ptr::null_mut(), 0x2) };
-    }
-
-    pub fn with_com() {
-        COM.with(|_| ());
-    }
+    use waku_platform::app_id::process_app_id;
+    pub use waku_platform::app_id::with_com;
 
     // The app a window is (its AppUserModelID), what Windows' taskbar takes a
     // button's icon from (taskbar/win/apps.rs app_png): the one it says (a store app's
@@ -135,29 +128,6 @@ mod imp {
     // nothing: it is known by its file.
     pub fn app_id(hwnd: isize) -> Option<String> {
         window_app_id(hwnd).or_else(|| process_app_id(pid_of(hwnd as Hwnd)))
-    }
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetApplicationUserModelId(process: Handle, length: *mut u32, id: *mut u16) -> i32;
-    }
-
-    // A packaged program's app, as its package names it.
-    pub fn process_app_id(pid: u32) -> Option<String> {
-        // SAFETY: a handle we close; the id goes into our own buffer of the
-        // length passed.
-        unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if process == 0 {
-                return None;
-            }
-            let mut id = [0u16; 256];
-            let mut len = id.len() as u32;
-            let done = GetApplicationUserModelId(process, &mut len, id.as_mut_ptr());
-            CloseHandle(process);
-            // Its length counts the closing 0.
-            (done == 0 && len > 1 && len as usize <= id.len()).then(|| String::from_utf16_lossy(&id[..len as usize - 1]))
-        }
     }
 
     fn window_app_id(hwnd: isize) -> Option<String> {
@@ -1707,9 +1677,6 @@ mod imp {
     pub fn app_id(_hwnd: isize) -> Option<String> {
         None
     }
-    pub fn process_app_id(_pid: u32) -> Option<String> {
-        None
-    }
     pub fn with_com() {}
     pub fn file_icon(_path: &str) -> isize {
         0
@@ -1757,7 +1724,7 @@ mod imp {
     }
 }
 
-pub use imp::{alive, app_id, app_name, process_app_id, close, cover, covered, is_topmost, destroy_icon, file_icon, front, icon_of, in_use, ime_native, is_ours, is_desktop, is_search, is_shell_flyout, is_start, frame, popup_of, is_task_window, keys_cheap, keys_held, launch, launch_as_admin, list, net, wifi_bars, dwm_flush, no_transitions, plain_program_icon, press, press_all, raise_own, raise_top, shift_down, title, toggle_native, under_desktop, window_menu, with_com, end_task, launch_with, launch_as_admin_with};
+pub use imp::{alive, app_id, app_name, close, cover, covered, is_topmost, destroy_icon, file_icon, front, icon_of, in_use, ime_native, is_ours, is_desktop, is_search, is_shell_flyout, is_start, frame, popup_of, is_task_window, keys_cheap, keys_held, launch, launch_as_admin, list, net, wifi_bars, dwm_flush, no_transitions, plain_program_icon, press, press_all, raise_own, raise_top, shift_down, title, toggle_native, under_desktop, window_menu, with_com, end_task, launch_with, launch_as_admin_with};
 
 #[cfg(test)]
 mod tests {

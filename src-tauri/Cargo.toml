@@ -49,6 +49,8 @@ authors = ["Pengjie Zhou"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+waku-connections = { path = "crates/connections" }
+waku-platform = { path = "crates/platform" }
 waku-agents = { path = "crates/agents" }
 waku-assets = { path = "crates/assets" }
 waku-network = { path = "crates/network" }
@@ -92,12 +94,9 @@ base64.workspace = true
 sha2.workspace = true
 # Tauri's async runtime made with fewer threads (main.rs); already in the tree, under Tauri.
 tokio = { version = "1", features = ["rt-multi-thread"] }
-# DeepSeek Harness's session logs, Zstandard frames, read for today's tokens
-# (tokens.rs); agent-core reads them with the same, so already in the tree.
-# Her tests write them too (events_dsh.rs).
-ruzstd.workspace = true
 
 [dev-dependencies]
+waku-platform = { path = "crates/platform", features = ["test-support"] }
 waku-assets = { path = "crates/assets", features = ["test-support"] }
 # A dependency is not built with cfg(test) when its caller is tested.
 waku-foundation = { path = "crates/foundation", features = ["strict-locks"] }

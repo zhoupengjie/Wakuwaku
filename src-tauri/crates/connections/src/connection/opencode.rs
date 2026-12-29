@@ -10,7 +10,7 @@
 
 use super::*;
 
-const OPENCODE_PLUGIN: &str = include_str!("../../../../integrations/opencode/wakuwaku.js");
+const OPENCODE_PLUGIN: &str = include_str!("../../../../../integrations/opencode/wakuwaku.js");
 // The template's first line: ours, whatever port it was written with.
 const OPENCODE_MARK: &str = "// wakuwaku-opencode-plugin";
 const OPENCODE_PORT_LINE: &str = "const PORT = 47213";

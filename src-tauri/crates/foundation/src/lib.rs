@@ -11,3 +11,6 @@ pub fn now_ms() -> u64 {
 pub fn spawn_named<F: FnOnce() + Send + 'static>(name: &str, f: F) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new().name(name.to_string()).spawn(f).expect("a thread")
 }
+
+/// A process and its ancestors, identified by PID and start time.
+pub type Chain = Vec<(u32, u64)>;

@@ -335,7 +335,7 @@ extern "system" {
 
 // A message-only window for tests of shell properties. It can never
 // appear on the desktop or be found as the real tray.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub fn test_window() -> Hwnd {
     let hwnd_message = -3isize as Hwnd;
     // SAFETY: a system class, no creation data. The test destroys it.
@@ -379,7 +379,7 @@ mod tests {
             }
             names
         }
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
         let mut files = Vec::new();
         walk(&src.join("src"), &mut files);
         walk(&src.join("crates"), &mut files);

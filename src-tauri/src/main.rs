@@ -112,7 +112,7 @@ mod wallpaper;
 mod webview;
 mod widgets;
 #[cfg(windows)]
-mod win32;
+use waku_platform::win32;
 mod winkeys;
 
 

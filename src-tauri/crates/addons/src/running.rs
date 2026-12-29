@@ -1,4 +1,5 @@
 // Third-party plugins (addons/mod.rs). Running: which the island's page runs.
+use std::sync::atomic::{AtomicBool, Ordering};
 use super::*;
 
 // --- Running: which the island's page runs ----------------------------------------------
@@ -52,7 +53,7 @@ pub fn views_paused() -> bool {
 // Those the page should run now, each { id, version, rev, main, perms,
 // settings }: on (placed), its required settings filled, a plugin of an API
 // she has, not stopped.
-pub(super) fn wanted(sh: &Shared) -> Value {
+pub(super) fn wanted(sh: &impl Host) -> Value {
     let conf = sh.config().plugins.clone();
     let stopped: HashSet<String> = run().stopped.keys().cloned().collect();
     read(|r| {
@@ -80,8 +81,8 @@ pub(super) fn ids_of(list: &Value) -> HashSet<String> {
 // The folders looked at again, and the page told which to run, when that
 // changed; the widgets of those no longer running taken away. True when any
 // widget went.
-pub fn sync(sh: &Shared) -> bool {
-    let (changed, gone) = REGISTRY.write().unwrap_or_else(|e| e.into_inner()).refresh(&sh.dir);
+pub fn sync(sh: &impl Host) -> bool {
+    let (changed, gone) = REGISTRY.write().unwrap_or_else(|e| e.into_inner()).refresh(sh.dir());
     for id in gone {
         forget(sh, &id, "its folder is gone");
     }
@@ -89,6 +90,7 @@ pub fn sync(sh: &Shared) -> bool {
     let before = {
         let mut r = run();
         if r.sent.as_ref() == Some(&list) {
+            drop(r);
             if changed {
                 sh.push_settings();
             }
@@ -96,7 +98,7 @@ pub fn sync(sh: &Shared) -> bool {
         }
         r.sent.replace(list.clone())
     };
-    let _ = sh.app.emit_to("island", "addons:changed", &list);
+    sh.send(Event::Changed(&list));
     let now = ids_of(&list);
     note_views(sh, &now);
     let stopped: Vec<String> = before.map(|b| ids_of(&b)).unwrap_or_default().into_iter().filter(|id| !now.contains(id)).collect();
@@ -106,7 +108,7 @@ pub fn sync(sh: &Shared) -> bool {
     }
     sh.log(&format!("addons: stopped {}", stopped.join(", ")));
     let mine = |w: &str| stopped.iter().any(|id| w == id || w.strip_prefix(id.as_str()).is_some_and(|rest| rest.starts_with('_')));
-    sh.widgets.lock().unwrap().remove_addons(mine)
+    sh.widgets().lock().unwrap().remove_addons(mine)
 }
 
 pub(super) fn is_running(id: &str) -> bool {
@@ -115,10 +117,10 @@ pub(super) fn is_running(id: &str) -> bool {
 
 // Whether one of those running has a view; one just come, the desktop's
 // pages told whether theirs may show (desk/ views).
-pub(super) fn note_views(sh: &Shared, running: &HashSet<String>) {
+pub(super) fn note_views(sh: &impl Host, running: &HashSet<String>) {
     let views = read(|r| running.iter().any(|id| r.manifest(id).is_some_and(|m| m.view.is_some())));
     if views && !VIEWS.swap(true, Ordering::Relaxed) {
-        crate::desk::views(sh);
+        sh.views_changed();
     }
     VIEWS.store(views, Ordering::Relaxed);
 }
@@ -136,7 +138,7 @@ pub(super) fn view_owner(widget: &str) -> Option<(String, String)> {
 // a view of its own, how it is (state: off, needs (a setting), running,
 // stopped, unsupported (a newer API)), what went wrong last, why it was
 // stopped, and its settings as the page draws them.
-pub fn view(sh: &Shared) -> Value {
+pub fn view(sh: &impl Host) -> Value {
     let conf = sh.config().plugins.clone();
     let lang = sh.lang();
     let (said, stopped) = {
@@ -232,16 +234,6 @@ pub fn view(sh: &Shared) -> Value {
     })
 }
 
-// Words as they are shown: so many characters at most, longer cut with ….
-pub(crate) fn shown(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(max - 1).collect();
-    out.push('…');
-    out
-}
-
 // The folders whose manifest will not do, each with why.
 pub fn broken_view() -> Value {
     read(|r| Value::Array(r.found.iter().filter_map(|(id, f)| f.manifest.as_ref().err().map(|why| json!({ "folder": id, "reason": why }))).collect()))
@@ -252,4 +244,3 @@ pub fn broken_view() -> Value {
 pub(super) fn perms_of_id(id: &str) -> Option<Perms> {
     read(|r| r.manifest(id).map(|m| m.perms.clone()))
 }
-

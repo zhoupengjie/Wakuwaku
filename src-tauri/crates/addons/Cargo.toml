@@ -1,0 +1,20 @@
+[package]
+name = "waku-addons"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-foundation = { path = "../foundation" }
+waku-settings = { path = "../settings" }
+waku-assets = { path = "../assets" }
+waku-widgets = { path = "../widgets" }
+waku-network = { path = "../network" }
+serde_json.workspace = true
+sha2.workspace = true
+http.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+waku-assets = { path = "../assets", features = ["test-support"] }

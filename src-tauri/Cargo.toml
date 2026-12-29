@@ -37,6 +37,7 @@ mail-builder = { version = "1", default-features = false }
 io-imap = { version = "=0.7.1", default-features = false, features = ["client"] }
 nom = { version = "7", default-features = false, features = ["alloc"] }
 url = "2"
+http = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["rt"] }
 
@@ -51,6 +52,7 @@ authors = ["Pengjie Zhou"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+waku-addons = { path = "crates/addons" }
 waku-plugins = { path = "crates/plugins" }
 waku-mail = { path = "crates/mail", optional = true }
 waku-monitor = { path = "crates/monitor" }

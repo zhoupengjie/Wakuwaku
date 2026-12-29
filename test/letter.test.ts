@@ -56,7 +56,7 @@ test('the letter pages: no pictures from elsewhere in one, only those in the oth
   // The island's page may frame them (its own origin), and its frame guard
   // lets its frames go to them (addons/files.rs is_letter_page).
   assert.match(read('src', 'pet', 'index.html'), /frame-src 'self' /)
-  const guard = read('src-tauri', 'src', 'addons', 'files.rs')
+  const guard = read('src-tauri', 'crates', 'addons', 'src', 'files.rs')
   assert.match(guard, /LETTER_PAGES: \[&str; 2\] = \["\/pet\/letter\.html", "\/pet\/letter-pictures\.html"\]/)
   // The frame's sandbox: no scripts.
   const letter = read('src', 'pet', 'settings-letter.ts')

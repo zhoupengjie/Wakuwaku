@@ -5,11 +5,11 @@ use super::*;
 
 pub(super) static STORES: LazyLock<Lock<HashMap<PathBuf, Map<String, Value>>>> = LazyLock::new(|| Lock::new("addons::storage::STORES", HashMap::new()));
 
-pub(super) fn stores() -> crate::lock::Guard<'static, HashMap<PathBuf, Map<String, Value>>> {
+pub fn stores() -> crate::lock::Guard<'static, HashMap<PathBuf, Map<String, Value>>> {
     STORES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(super) fn store_file(dir: &Path, id: &str) -> PathBuf {
+pub fn store_file(dir: &Path, id: &str) -> PathBuf {
     dir.join("plugin-data").join(format!("{id}.json"))
 }
 

@@ -468,7 +468,7 @@ fn main() {
             proxy::set_web(&sh.config().net_proxy);
             sh.log(&format!("up on port {}, data in {}", sh.port, sh.dir.display()));
             // The third-party plugins here, before anything checks a setting naming one.
-            addons::start(&sh);
+            addons::start(sh.as_ref());
             if let Some(e) = hub_failed {
                 sh.log(&format!("agent-hub: its token not kept in her data folder ({e}): /v1 serves nobody this run"));
             }

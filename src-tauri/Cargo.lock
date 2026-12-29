@@ -4249,6 +4249,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-addons"
+version = "0.4.5"
+dependencies = [
+ "http",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "waku-assets",
+ "waku-foundation",
+ "waku-network",
+ "waku-settings",
+ "waku-widgets",
+]
+
+[[package]]
 name = "waku-agents"
 version = "0.4.5"
 dependencies = [
@@ -4442,6 +4457,7 @@ dependencies = [
  "tiny_http",
  "tokio",
  "ureq",
+ "waku-addons",
  "waku-agents",
  "waku-assets",
  "waku-connections",

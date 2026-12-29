@@ -39,9 +39,9 @@ pub(crate) use waku_network::proxy::is_inside;
 // Where a request goes: http or https, a name, port 80 or 443, its path.
 #[derive(Debug, PartialEq)]
 pub(super) struct Target {
-    pub(super) url: String,
-    pub(super) host: String,
-    pub(super) port: u16,
+    pub url: String,
+    pub host: String,
+    pub port: u16,
 }
 
 // An address a plugin gives, checked: http(s), a name (no address, no user
@@ -178,7 +178,7 @@ pub(super) fn resolves_inside(host: &str, port: u16) -> bool {
     (host, port).to_socket_addrs().is_ok_and(|mut addrs| addrs.any(|a| is_inside(a.ip())))
 }
 
-pub(super) fn send(url: &str, method: &str, headers: &[(String, String)], body: Option<&str>, until: std::time::Instant) -> Result<ureq::http::Response<ureq::Body>, String> {
+pub fn send(url: &str, method: &str, headers: &[(String, String)], body: Option<&str>, until: std::time::Instant) -> Result<ureq::http::Response<ureq::Body>, String> {
     // A request that is not idempotent (a POST and the like) may have reached
     // the server and been acted on even when its answer never came, so it is
     // tried another way only when the first never opened its connection
@@ -225,7 +225,7 @@ pub(super) fn before_server(e: &ureq::Error) -> bool {
     }
 }
 
-pub(super) fn words(e: &ureq::Error) -> String {
+pub fn words(e: &ureq::Error) -> String {
     match e {
         ureq::Error::Io(io) => io.to_string(),
         ureq::Error::Timeout(_) => "timed out".into(),
@@ -234,7 +234,7 @@ pub(super) fn words(e: &ureq::Error) -> String {
     }
 }
 
-pub(super) fn answer(mut res: ureq::http::Response<ureq::Body>) -> Result<Value, String> {
+pub fn answer(mut res: ureq::http::Response<ureq::Body>) -> Result<Value, String> {
     let status = res.status().as_u16();
     let mut headers = Map::new();
     for name in HEADERS_BACK {

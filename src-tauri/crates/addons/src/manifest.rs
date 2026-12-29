@@ -12,7 +12,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub(crate) fn of(s: &str) -> Option<Kind> {
+    pub fn of(s: &str) -> Option<Kind> {
         match s {
             "plugin" => Some(Kind::Plugin),
             "pet" => Some(Kind::Pet),
@@ -30,7 +30,7 @@ impl Kind {
     }
 
     // How large its package may be: zipped, unpacked.
-    pub(crate) fn limits(self) -> (u64, u64) {
+    pub fn limits(self) -> (u64, u64) {
         match self {
             Kind::Plugin => (PLUGIN_ZIP, PLUGIN_ALL),
             Kind::Pet | Kind::Wallpaper => (PACK_ZIP, PACK_ALL),
@@ -47,7 +47,7 @@ pub struct Words {
 
 impl Words {
     // A string, or { en, zh }; each some words up to `max` characters.
-    pub(crate) fn of(v: Option<&Value>, max: usize) -> Result<Words, String> {
+    pub fn of(v: Option<&Value>, max: usize) -> Result<Words, String> {
         let one = |v: &Value| -> Result<String, String> {
             let s = v.as_str().ok_or("not text")?.trim();
             if s.is_empty() {
@@ -122,7 +122,7 @@ impl Field {
     // A value as the settings keep it: text without control characters (300
     // at most), a number (or one typed, as text; empty for none), true or
     // false, one of the options.
-    pub(super) fn accepts(&self, v: &Value) -> bool {
+    pub fn accepts(&self, v: &Value) -> bool {
         match &self.kind {
             FieldKind::Text => v.as_str().is_some_and(|t| t.chars().count() <= 300 && !t.chars().any(char::is_control)),
             FieldKind::Number => v.as_f64().is_some_and(f64::is_finite) || v.as_str().is_some_and(|t| t.trim().is_empty() || number_of(t).is_some()),
@@ -231,12 +231,12 @@ impl Manifest {
     }
 
     // The settings' values for it now (Field::value), by their keys.
-    pub(super) fn values(&self, conf: &Value) -> Value {
+    pub fn values(&self, conf: &Value) -> Value {
         Value::Object(self.settings.iter().map(|f| (f.key.clone(), f.value(&conf[&f.key]))).collect())
     }
 
     // The first setting it needs and has not been given.
-    pub(super) fn missing(&self, conf: &Value) -> Option<&str> {
+    pub fn missing(&self, conf: &Value) -> Option<&str> {
         self.settings.iter().find(|f| f.is_missing(&conf[&f.key])).map(|f| f.key.as_str())
     }
 
@@ -259,12 +259,12 @@ pub fn is_reserved(id: &str) -> bool {
     RESERVED.contains(&id) || RESERVED_STARTS.iter().any(|p| id.starts_with(p))
 }
 
-pub(crate) fn is_version(v: &str) -> bool {
+pub fn is_version(v: &str) -> bool {
     let parts: Vec<&str> = v.split('.').collect();
     parts.len() == 3 && parts.iter().all(|p| (1..=9).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-pub(super) fn is_color(c: &str) -> bool {
+pub fn is_color(c: &str) -> bool {
     let hex = c.strip_prefix('#').unwrap_or("");
     matches!(hex.len(), 3 | 6) && hex.chars().all(|c| c.is_ascii_hexdigit())
 }
@@ -475,7 +475,7 @@ pub(super) fn field_of(v: &Value) -> Result<Field, String> {
     Ok(field)
 }
 
-pub(crate) fn perms_of(v: &Value) -> Result<Perms, String> {
+pub fn perms_of(v: &Value) -> Result<Perms, String> {
     let p = v.as_object().ok_or("permissions: { net, agents, hardware, notify }")?;
     let mut out = Perms::default();
     for (k, v) in p {
@@ -506,3 +506,39 @@ pub(crate) fn perms_of(v: &Value) -> Result<Perms, String> {
     Ok(out)
 }
 
+// The widget id for a plugin's sub (None or "": its own).
+pub fn widget_id(id: &str, sub: Option<&str>) -> Result<String, String> {
+    match sub.filter(|s| !s.is_empty()) {
+        None => Ok(id.to_string()),
+        Some(s) if s.len() <= 16 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) => {
+            let w = format!("{id}_{s}");
+            if w.len() > 40 {
+                return Err(format!("sub: {w} is longer than 40 characters"));
+            }
+            Ok(w)
+        }
+        Some(_) => Err("sub: a-z 0-9, 16 at most".into()),
+    }
+}
+
+// What `wanted` asks for beyond `granted`: a host none of those granted
+// covers (the same name, or under a *. granted), and each flag not granted.
+pub fn new_perms(granted: &Perms, wanted: &Perms) -> Vec<String> {
+    let mut out: Vec<String> = wanted.net.iter().filter(|h| !host_allowed(&granted.net, h)).map(|h| format!("net:{h}")).collect();
+    for (on, had, name) in [(wanted.agents, granted.agents, "agents"), (wanted.hardware, granted.hardware, "hardware"), (wanted.notify, granted.notify, "notify")] {
+        if on && !had {
+            out.push(name.into());
+        }
+    }
+    out
+}
+
+// Words as they are shown: so many characters at most, longer cut with ….
+pub fn shown(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(max - 1).collect();
+    out.push('…');
+    out
+}

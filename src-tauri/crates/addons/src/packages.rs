@@ -17,12 +17,12 @@ pub struct Refused {
     pub detail: String,
 }
 
-pub(crate) fn refused(reason: &'static str, file: Option<&str>, detail: impl Into<String>) -> Refused {
+pub fn refused(reason: &'static str, file: Option<&str>, detail: impl Into<String>) -> Refused {
     Refused { reason, file: file.map(str::to_string), detail: detail.into() }
 }
 
 impl Refused {
-    pub(crate) fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         json!({ "reason": self.reason, "file": self.file, "detail": self.detail })
     }
 }
@@ -31,8 +31,8 @@ impl Refused {
 // in the folder), its SHA-256.
 pub struct Package {
     pub manifest: Manifest,
-    pub(crate) bytes: Vec<u8>,
-    pub(crate) files: Vec<(zip::Entry, String)>,
+    pub bytes: Vec<u8>,
+    pub files: Vec<(zip::Entry, String)>,
     pub sha256: String,
 }
 
@@ -112,7 +112,7 @@ pub(crate) fn strip_bom(b: &[u8]) -> &[u8] {
     b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(b)
 }
 
-pub(super) fn read_package(path: &Path) -> Result<Package, Refused> {
+pub fn read_package(path: &Path) -> Result<Package, Refused> {
     let len = std::fs::metadata(path).map_err(|e| refused("read", None, e.to_string()))?.len();
     if len > PACK_ZIP {
         return Err(refused("big", None, "over 50 MB"));
@@ -157,7 +157,7 @@ pub fn summary(dir: &Path, pkg: &Result<Package, Refused>, lang: &str, file: &st
 // beginning with a dot, which no scan takes for one), then put in place of
 // the one there: that one moved aside first, and back should the swap
 // fail; thrown away once it is done. (A pack's: packs.rs write.)
-pub(super) fn unpack(pkg: &Package, root: &Path) -> Result<(), String> {
+pub fn unpack(pkg: &Package, root: &Path) -> Result<(), String> {
     let id = &pkg.manifest.id;
     let n = now_ms();
     let staging = root.join(format!(".staging-{id}-{n}"));
@@ -200,7 +200,7 @@ pub(super) fn unpack(pkg: &Package, root: &Path) -> Result<(), String> {
 
 // A folder renamed, tried again a few times: a file in it being read a
 // moment (her scheme serving it, an antivirus) keeps Windows from it.
-pub(crate) fn rename_soon(from: &Path, to: &Path) -> std::io::Result<()> {
+pub fn rename_soon(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut last = None;
     for _ in 0..10 {
         match std::fs::rename(from, to) {
@@ -210,66 +210,6 @@ pub(crate) fn rename_soon(from: &Path, to: &Path) -> std::io::Result<()> {
         std::thread::sleep(Duration::from_millis(100));
     }
     Err(last.unwrap_or_else(|| std::io::Error::other("not renamed")))
-}
-
-// A package installed from a file: checked again, then put in (from a
-// file: not reviewed). `expect`: the SHA-256 inspect gave the page; a file
-// that is no longer that one (swapped since it was looked at and agreed to)
-// is refused, so what goes in is what the person saw (finding 12).
-pub fn install(sh: &Shared, path: &Path, expect: Option<&str>) -> Result<Value, Refused> {
-    let pkg = read_package(path)?;
-    if let Some(expect) = expect.filter(|e| !e.is_empty()) {
-        if !pkg.sha256.eq_ignore_ascii_case(expect) {
-            return Err(refused("sha", None, "the file has changed since it was looked at; look again"));
-        }
-    }
-    let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-    put_in(sh, pkg, "file", &path.display().to_string(), &file)
-}
-
-// A package checked, unpacked and swapped in, its record kept: where it
-// came from (a file, not reviewed; the market, reviewed: market.rs, its
-// zip's SHA-256 and size as the index said), the permissions granted as
-// it went in (its manifest's). Its settings and storage, if it was here
-// before, stay: an update; its frame loads it anew (its record's time in
-// its rev). A pack (a pet, wallpapers) goes where its kind goes, marked
-// as one (packs.rs put_in). `from`: what the log says it came from;
-// `file`: its zip's name.
-pub fn put_in(sh: &Shared, pkg: Package, source: &'static str, from: &str, file: &str) -> Result<Value, Refused> {
-    if pkg.manifest.kind != Kind::Plugin {
-        return crate::packs::put_in(sh, pkg, source, from, file);
-    }
-    let id = pkg.manifest.id.clone();
-    // The id held for the write, so no other install or an uninstall of it runs at the same time (finding 8).
-    with_id_lock(&id, || {
-        let m = &pkg.manifest;
-        let replaces = read(|r| r.manifest(&m.id).map(|old| old.version.clone()));
-        unpack(&pkg, &plugins_dir(&sh.dir)).map_err(|e| refused("write", None, e))?;
-        // The permissions granted: the manifest's, which the page's confirm
-        // showed for a file install and which the market verified against its
-        // index item for a market install (finding 1, finding 13). Any widgets
-        // the old copy noted kept, so its places are still cleaned on uninstall.
-        let widgets = read(|r| r.record(&m.id)["widgets"].clone());
-        let rec = json!({ "source": source, "reviewed": source == "market", "sha256": pkg.sha256, "version": m.version, "grantedPerms": m.perms.json(), "installedAt": now_ms(), "widgets": widgets });
-        records_write(&sh.dir, |r| {
-            r.insert(m.id.clone(), rec);
-        });
-        // A new copy: what was said of the old one forgotten, and one stopped tried again.
-        {
-            let mut r = run();
-            r.said.remove(&m.id);
-            r.stopped.remove(&m.id);
-        }
-        sh.log(&format!("addons: {} {} installed from {from}{}", m.id, m.version, replaces.as_ref().map(|v| format!(", in place of {v}")).unwrap_or_default()));
-        if crate::plugins::sync(sh) {
-            sh.redraw_widgets();
-        }
-        // An update may ask for other settings than the copy before: any now stale stored value pruned.
-        prune_plugins(sh);
-        let mut out = summary(&sh.dir, &Ok(pkg), sh.lang(), file);
-        out["replaces"] = json!(replaces);
-        Ok(out)
-    })
 }
 
 // Those installed from the market, for its updates (market.rs): each id,
@@ -299,7 +239,7 @@ pub fn from_market(lang: &str) -> Vec<FromMarket> {
 }
 
 // One of a plugin's widgets: its own id, or `<id>_<sub>`.
-pub(super) fn is_widget_of(id: &str, widget: &str) -> bool {
+pub fn is_widget_of(id: &str, widget: &str) -> bool {
     widget == id || widget.strip_prefix(id).is_some_and(|rest| rest.starts_with('_') && rest.len() > 1)
 }
 
@@ -450,12 +390,72 @@ pub fn without_plugin(settings: &Map<String, Value>, id: &str, widgets: &HashSet
     patch
 }
 
+// A package installed from a file: checked again, then put in (from a
+// file: not reviewed). `expect`: the SHA-256 inspect gave the page; a file
+// that is no longer that one (swapped since it was looked at and agreed to)
+// is refused, so what goes in is what the person saw (finding 12).
+pub fn install(sh: &impl Host, path: &Path, expect: Option<&str>) -> Result<Value, Refused> {
+    let pkg = read_package(path)?;
+    if let Some(expect) = expect.filter(|e| !e.is_empty()) {
+        if !pkg.sha256.eq_ignore_ascii_case(expect) {
+            return Err(refused("sha", None, "the file has changed since it was looked at; look again"));
+        }
+    }
+    let file = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    put_in(sh, pkg, "file", &path.display().to_string(), &file)
+}
+
+// A package checked, unpacked and swapped in, its record kept: where it
+// came from (a file, not reviewed; the market, reviewed: market.rs, its
+// zip's SHA-256 and size as the index said), the permissions granted as
+// it went in (its manifest's). Its settings and storage, if it was here
+// before, stay: an update; its frame loads it anew (its record's time in
+// its rev). A pack (a pet, wallpapers) goes where its kind goes, marked
+// as one (packs.rs put_in). `from`: what the log says it came from;
+// `file`: its zip's name.
+pub fn put_in(sh: &impl Host, pkg: Package, source: &'static str, from: &str, file: &str) -> Result<Value, Refused> {
+    if pkg.manifest.kind != Kind::Plugin {
+        return crate::packs::put_in(sh, pkg, source, from, file);
+    }
+    let id = pkg.manifest.id.clone();
+    // The id held for the write, so no other install or an uninstall of it runs at the same time (finding 8).
+    with_id_lock(&id, || {
+        let m = &pkg.manifest;
+        let replaces = read(|r| r.manifest(&m.id).map(|old| old.version.clone()));
+        unpack(&pkg, &plugins_dir(sh.dir())).map_err(|e| refused("write", None, e))?;
+        // The permissions granted: the manifest's, which the page's confirm
+        // showed for a file install and which the market verified against its
+        // index item for a market install (finding 1, finding 13). Any widgets
+        // the old copy noted kept, so its places are still cleaned on uninstall.
+        let widgets = read(|r| r.record(&m.id)["widgets"].clone());
+        let rec = json!({ "source": source, "reviewed": source == "market", "sha256": pkg.sha256, "version": m.version, "grantedPerms": m.perms.json(), "installedAt": now_ms(), "widgets": widgets });
+        records_write(sh.dir(), |r| {
+            r.insert(m.id.clone(), rec);
+        });
+        // A new copy: what was said of the old one forgotten, and one stopped tried again.
+        {
+            let mut r = run();
+            r.said.remove(&m.id);
+            r.stopped.remove(&m.id);
+        }
+        sh.log(&format!("addons: {} {} installed from {from}{}", m.id, m.version, replaces.as_ref().map(|v| format!(", in place of {v}")).unwrap_or_default()));
+        if sh.sync_plugins() {
+            sh.redraw_widgets();
+        }
+        // An update may ask for other settings than the copy before: any now stale stored value pruned.
+        prune_plugins(sh);
+        let mut out = summary(sh.dir(), &Ok(pkg), sh.lang(), file);
+        out["replaces"] = json!(replaces);
+        Ok(out)
+    })
+}
+
 // The widget ids a plugin has made: its own, the subs recorded in
 // installed.json (so they are known even when it is not running) and any up
 // now; never a person's script widget that only begins like it (finding 11).
-pub(super) fn widget_ids_of(sh: &Shared, id: &str) -> HashSet<String> {
+pub(super) fn widget_ids_of(sh: &impl Host, id: &str) -> HashSet<String> {
     let mut ids: HashSet<String> = read(|r| r.record(id)["widgets"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_string)).collect());
-    ids.extend(sh.widgets.lock().unwrap().addon_ids(|w| is_widget_of(id, w)));
+    ids.extend(sh.widgets().lock().unwrap().addon_ids(|w| is_widget_of(id, w)));
     ids.insert(id.to_string());
     ids
 }
@@ -463,12 +463,12 @@ pub(super) fn widget_ids_of(sh: &Shared, id: &str) -> HashSet<String> {
 // One widget a plugin made noted in its record (installed.json), so its
 // places are cleaned on uninstall even when it is not running. Up to the
 // most it may have (WIDGETS); nothing without a record (copied in by hand).
-pub(super) fn record_widget(sh: &Shared, id: &str, wid: &str) {
+pub(super) fn record_widget(sh: &impl Host, id: &str, wid: &str) {
     let known = read(|r| r.record(id)["widgets"].as_array().is_some_and(|a| a.iter().any(|w| w.as_str() == Some(wid))));
     if known {
         return;
     }
-    records_write(&sh.dir, |r| {
+    records_write(sh.dir(), |r| {
         if let Some(rec) = r.get_mut(id).and_then(Value::as_object_mut) {
             let list = rec.entry("widgets").or_insert_with(|| json!([])).as_array_mut();
             if let Some(arr) = list {
@@ -482,18 +482,17 @@ pub(super) fn record_widget(sh: &Shared, id: &str, wid: &str) {
 
 // A plugin's settings and places taken out, its widgets gone, its record
 // and words forgotten: as it is taken away, or as its folder was by hand.
-pub(super) fn forget(sh: &Shared, id: &str, why: &str) {
+pub(super) fn forget(sh: &impl Host, id: &str, why: &str) {
     let widgets = widget_ids_of(sh, id);
     let patch = without_plugin(sh.config().map(), id, &widgets);
     if !patch.is_empty() {
         // Through the settings' own way (Arc for change): its pages redrawn.
-        let sh = shared(&sh.app);
         sh.change(Value::Object(patch));
     }
-    if sh.widgets.lock().unwrap().remove_addons(|w| is_widget_of(id, w)) {
+    if sh.widgets().lock().unwrap().remove_addons(|w| is_widget_of(id, w)) {
         sh.redraw_widgets();
     }
-    records_write(&sh.dir, |r| {
+    records_write(sh.dir(), |r| {
         r.remove(id);
     });
     {
@@ -506,7 +505,7 @@ pub(super) fn forget(sh: &Shared, id: &str, why: &str) {
 
 // A plugin taken away: out of its settings and places, its folder and its
 // storage deleted.
-pub fn uninstall(sh: &Shared, id: &str) -> Result<(), String> {
+pub fn uninstall(sh: &impl Host, id: &str) -> Result<(), String> {
     if !is_id(id) || !(is_known(id) || read(|r| r.records.contains_key(id))) {
         return Err(format!("{id}: not installed"));
     }
@@ -514,7 +513,7 @@ pub fn uninstall(sh: &Shared, id: &str) -> Result<(), String> {
     // concurrent install does not put it back after it is taken away (finding 8).
     crate::market::cancel(id);
     with_id_lock(id, || {
-        let root = plugins_dir(&sh.dir);
+        let root = plugins_dir(sh.dir());
         let folder = root.join(id);
         // Its folder gone first; only then is it forgotten, so a rename that
         // fails (a file held) leaves it installed with its record, not half gone.
@@ -526,12 +525,11 @@ pub fn uninstall(sh: &Shared, id: &str) -> Result<(), String> {
             let _ = std::fs::remove_dir_all(&aside);
         }
         forget(sh, id, "taken away");
-        let _ = std::fs::remove_file(store_file(&sh.dir, id));
-        stores().remove(&store_file(&sh.dir, id));
-        if crate::plugins::sync(sh) {
+        let _ = std::fs::remove_file(store_file(sh.dir(), id));
+        stores().remove(&store_file(sh.dir(), id));
+        if sh.sync_plugins() {
             sh.redraw_widgets();
         }
         Ok(())
     })
 }
-

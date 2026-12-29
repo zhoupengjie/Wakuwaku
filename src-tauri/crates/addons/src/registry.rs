@@ -5,16 +5,16 @@ use super::*;
 
 // A folder in plugins/: its manifest read (or why not), as of its file's time and size.
 pub(super) struct Found {
-    pub(super) manifest: Result<Manifest, String>,
+    pub manifest: Result<Manifest, String>,
     pub(super) stamp: Option<(SystemTime, u64)>,
 }
 
 #[derive(Default)]
-pub struct Registry {
+pub(super) struct Registry {
     pub(super) scanned: bool,
-    pub(super) found: BTreeMap<String, Found>,
+    pub found: BTreeMap<String, Found>,
     // installed.json: { id: { source, reviewed, sha256, version, grantedPerms, installedAt } }.
-    pub(super) records: Map<String, Value>,
+    pub records: Map<String, Value>,
 }
 
 // Read inside other locks (Shared::widgets_view asks it whose each widget
@@ -32,7 +32,7 @@ pub(super) static REGISTRY: LazyLock<crate::lock::RwLock<Registry>> = LazyLock::
 // Never two at once: no install holds one id's and waits for another's.
 pub(super) static LOCKS: LazyLock<Lock<HashMap<String, Arc<Lock<()>>>>> = LazyLock::new(|| Lock::new("addons::registry::LOCKS", HashMap::new()));
 
-pub(crate) fn with_id_lock<T>(id: &str, f: impl FnOnce() -> T) -> T {
+pub(super) fn with_id_lock<T>(id: &str, f: impl FnOnce() -> T) -> T {
     let lock = LOCKS.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_insert_with(|| Arc::new(Lock::ranked("addons::registry::LOCKS id", crate::lock::OUTER, ()))).clone();
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     f()
@@ -108,7 +108,7 @@ impl Registry {
     // The folders looked at again: a manifest new or changed read, one gone
     // forgotten; installed.json too. The ids gone since (their folder taken
     // away by hand), whose places and settings go with them (sync).
-    pub(super) fn refresh(&mut self, dir: &Path) -> (bool, Vec<String>) {
+    pub fn refresh(&mut self, dir: &Path) -> (bool, Vec<String>) {
         let root = plugins_dir(dir);
         let first = !std::mem::replace(&mut self.scanned, true);
         // An install, update or removal cut short before: what it left put
@@ -155,12 +155,12 @@ impl Registry {
         (changed, gone)
     }
 
-    pub(super) fn manifest(&self, id: &str) -> Option<&Manifest> {
+    pub fn manifest(&self, id: &str) -> Option<&Manifest> {
         self.found.get(id).and_then(|f| f.manifest.as_ref().ok())
     }
 
     // The widget's plugin: `<id>` or `<id>_<sub>`, its folder here.
-    pub(super) fn owner_of(&self, widget: &str) -> Option<String> {
+    pub fn owner_of(&self, widget: &str) -> Option<String> {
         let id = widget.split_once('_').map_or(widget, |(id, _)| id);
         self.found.contains_key(id).then(|| id.to_string())
     }
@@ -194,7 +194,7 @@ impl Registry {
         Some(conf.iter().filter(|(k, v)| self.key_ok(found, k, v)).map(|(k, v)| (k.clone(), v.clone())).collect())
     }
 
-    pub(super) fn record(&self, id: &str) -> &Value {
+    pub fn record(&self, id: &str) -> &Value {
         self.records.get(id).unwrap_or(&Value::Null)
     }
 
@@ -204,7 +204,7 @@ impl Registry {
     // said of itself. A record from before this was kept, or none at all (a
     // folder copied in by hand), is read as granting its current manifest's,
     // so it is not asked out of the blue (migrate_grants writes it once).
-    pub(super) fn granted(&self, id: &str) -> Perms {
+    pub fn granted(&self, id: &str) -> Perms {
         match self.record(id).get("grantedPerms") {
             Some(g) => perms_of(g).unwrap_or_default(),
             None => self.manifest(id).map(|m| m.perms.clone()).unwrap_or_default(),
@@ -213,9 +213,9 @@ impl Registry {
 
     // What a running plugin's manifest asks for beyond what was granted: none
     // means it may run; else it waits for the person to allow it (needsApproval).
-    pub(super) fn needs_approval(&self, id: &str, m: &Manifest) -> Vec<String> {
+    pub fn needs_approval(&self, id: &str, m: &Manifest) -> Vec<String> {
         if m.runs() {
-            crate::market::new_perms(&self.granted(id), &m.perms)
+            new_perms(&self.granted(id), &m.perms)
         } else {
             Vec::new()
         }
@@ -225,7 +225,7 @@ impl Registry {
     // was granted. Its asks are held to this (call), not to its manifest, so
     // a manifest that came to ask for more gets nothing more until the person
     // allows it (approve), whether or not it was stopped yet (sync, wanted).
-    pub(super) fn allowed(&self, id: &str) -> Option<Perms> {
+    pub fn allowed(&self, id: &str) -> Option<Perms> {
         let m = &self.manifest(id)?.perms;
         let g = self.granted(id);
         Some(Perms {
@@ -238,64 +238,10 @@ impl Registry {
 
     // What the manifest's time says: a manifest changed (a plugin edited in
     // place) starts its frame again.
-    pub(super) fn rev(&self, id: &str) -> String {
+    pub fn rev(&self, id: &str) -> String {
         let at = self.found.get(id).and_then(|f| f.stamp).and_then(|(t, _)| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
         let m = self.manifest(id).map_or("", |m| m.version.as_str());
         format!("{m}:{at}:{}", self.record(id)["installedAt"])
-    }
-}
-
-// The folders looked at now (as she starts: settings and layouts naming a
-// plugin are checked against them).
-pub fn start(sh: &Arc<Shared>) {
-    let (_, gone) = REGISTRY.write().unwrap_or_else(|e| e.into_inner()).refresh(&sh.dir);
-    let found = REGISTRY.read().unwrap_or_else(|e| e.into_inner()).found.len();
-    if found > 0 {
-        sh.log(&format!("addons: {found} in her plugins folder"));
-    }
-    for id in gone {
-        forget(sh, &id, "its folder is gone");
-    }
-    migrate_grants(sh);
-    prune_plugins(sh);
-}
-
-// A record from before grantedPerms was kept (an older release) is read as
-// granting its current manifest's permissions, written once, so the person
-// is not asked about a plugin they already live with — only about one whose
-// manifest later asks for more (finding 1's migration).
-pub(super) fn migrate_grants(sh: &Shared) {
-    let todo: Vec<(String, Value)> = read(|r| {
-        r.found
-            .iter()
-            .filter_map(|(id, f)| {
-                let m = f.manifest.as_ref().ok()?;
-                let rec = r.record(id);
-                (rec.get("source").is_some() && rec.get("grantedPerms").is_none()).then(|| (id.clone(), m.perms.json()))
-            })
-            .collect()
-    });
-    if todo.is_empty() {
-        return;
-    }
-    records_write(&sh.dir, |r| {
-        for (id, perms) in &todo {
-            if let Some(rec) = r.get_mut(id).and_then(Value::as_object_mut) {
-                rec.insert("grantedPerms".into(), perms.clone());
-            }
-        }
-    });
-}
-
-// The stored "plugins" setting cleaned (plugins::clean): a value a changed
-// or removed manifest left stale dropped, written only when it differs — so
-// it never loops (clean is idempotent). At start and after an install
-// (a refresh may have changed what a plugin's manifest asks for).
-pub(crate) fn prune_plugins(sh: &Shared) {
-    let stored = sh.config().plugins.clone();
-    let cleaned = crate::plugins::clean(&stored);
-    if cleaned != stored {
-        shared(&sh.app).change(json!({ "plugins": cleaned }));
     }
 }
 
@@ -334,7 +280,7 @@ pub(super) fn records_write(dir: &Path, f: impl FnOnce(&mut Map<String, Value>))
 }
 
 // A file written whole: beside it first, then put in its place.
-pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(super) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path).inspect_err(|_| {
@@ -342,3 +288,61 @@ pub(crate) fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     })
 }
 
+// The folders looked at now (as she starts: settings and layouts naming a
+// plugin are checked against them).
+pub fn start(sh: &impl Host) {
+    let (_, gone) = REGISTRY.write().unwrap_or_else(|e| e.into_inner()).refresh(sh.dir());
+    let found = REGISTRY.read().unwrap_or_else(|e| e.into_inner()).found.len();
+    if found > 0 {
+        sh.log(&format!("addons: {found} in her plugins folder"));
+    }
+    for id in gone {
+        forget(sh, &id, "its folder is gone");
+    }
+    migrate_grants(sh);
+    prune_plugins(sh);
+}
+
+// A record from before grantedPerms was kept (an older release) is read as
+// granting its current manifest's permissions, written once, so the person
+// is not asked about a plugin they already live with — only about one whose
+// manifest later asks for more (finding 1's migration).
+pub(super) fn migrate_grants(sh: &impl Host) {
+    let todo: Vec<(String, Value)> = read(|r| {
+        r.found
+            .iter()
+            .filter_map(|(id, f)| {
+                let m = f.manifest.as_ref().ok()?;
+                let rec = r.record(id);
+                (rec.get("source").is_some() && rec.get("grantedPerms").is_none()).then(|| (id.clone(), m.perms.json()))
+            })
+            .collect()
+    });
+    if todo.is_empty() {
+        return;
+    }
+    records_write(sh.dir(), |r| {
+        for (id, perms) in &todo {
+            if let Some(rec) = r.get_mut(id).and_then(Value::as_object_mut) {
+                rec.insert("grantedPerms".into(), perms.clone());
+            }
+        }
+    });
+}
+
+// The stored "plugins" setting cleaned (plugins::clean): a value a changed
+// or removed manifest left stale dropped, written only when it differs — so
+// it never loops (clean is idempotent). At start and after an install
+// (a refresh may have changed what a plugin's manifest asks for).
+pub(crate) fn prune_plugins(sh: &impl Host) {
+    let stored = sh.config().plugins.clone();
+    let cleaned = sh.clean_plugins(&stored);
+    if cleaned != stored {
+        sh.change(json!({ "plugins": cleaned }));
+    }
+}
+
+
+pub fn view_file(id: &str) -> Option<Option<String>> {
+    read(|r| r.manifest(id).filter(|m| m.runs()).map(|m| m.view.clone()))
+}

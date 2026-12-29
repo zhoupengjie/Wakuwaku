@@ -28,35 +28,29 @@ impl Shared {
     // whatever the settings say: her island left up over an app full screen
     // (hideInFullscreen off) still plays no flow light's ring over it
     // (island.ts), told so as it changes (pet:full-screen).
-    pub fn look_fullscreen(self: &Arc<Self>, asked: Option<Instant>) {
+    pub fn look_fullscreen(self: &Arc<Self>, watch: &mut fullscreen::Watch, asked: Option<Instant>) {
         static CHANGED: Lock<Option<Instant>> = Lock::new("shared::CHANGED", None);
-        let watching = fullscreen::AVAILABLE;
-        let own = self.own_windows();
-        let cover = if watching { fullscreen::covering(&own) } else { Some(None) };
+        let cover = watch.covering(&self.own_windows());
         // Her taskbar on the other displays steps aside on its own display alone.
-        if let Some(cover) = cover {
-            bars::full_screen(self, cover);
-        }
+        bars::full_screen(self, cover);
         let on = self.displays();
-        let is_full = cover.map(|c| c.is_some_and(|mon| on.is_empty() || on.contains(&mon)));
+        let is_full = fullscreen::on(cover, &on);
         let how = match asked {
             Some(at) => format!("event, {} ms after", at.elapsed().as_millis()),
             None => "timer".to_string(),
         };
-        let changed = is_full.is_some_and(|f| self.by_fullscreen.swap(f, Ordering::SeqCst) != f);
+        let changed = self.by_fullscreen.swap(is_full, Ordering::SeqCst) != is_full;
         if !changed {
             if CHANGED.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_secs(10)) {
-                let saw = is_full.map_or("one of hers in front".to_string(), |f| f.to_string());
-                self.log(&format!("full screen looked at ({how}): {saw}"));
+                self.log(&format!("full screen looked at ({how}): {is_full}"));
             }
             return;
         }
         *CHANGED.lock().unwrap() = Some(Instant::now());
-        let is_full = is_full == Some(true);
         // What is in front either way: back, which window it was (Start over
         // a game, or another program) tells why the taskbar came back.
         let which = format!(", {}", fullscreen::front());
-        let which = format!("{which}; hers on {:?}", self.displays());
+        let which = format!("{which}; hers on {on:?}");
         self.log(&format!("another app full screen: {is_full}{which} ({how})"));
         let _ = self.app.emit_to("island", "pet:full-screen", json!({ "on": is_full }));
         let t = Instant::now();

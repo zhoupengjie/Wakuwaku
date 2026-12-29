@@ -9,9 +9,29 @@
 // video full screen on the second display hid her taskbar on the main one
 // (the user, 2026-10-13); Windows' own steps aside only on its own display.
 
-use std::sync::{Condvar};
+use std::sync::Condvar;
 use std::time::{Duration, Instant};
 use crate::lock::Lock;
+
+// The display an app fills (x, y, width, height).
+type Display = (i32, i32, i32, i32);
+
+// One watch from startup through the full-screen thread. A look by the
+// desktop widgets must not change which window her taskbar is waiting for.
+#[derive(Default)]
+pub struct Watch {
+    #[cfg(windows)]
+    last: Option<(isize, u32)>,
+}
+
+// A separate snapshot for her desktop widgets.
+pub fn covering(own: &[isize]) -> Option<Display> {
+    Watch::default().covering(own)
+}
+
+pub fn on(cover: Option<Display>, displays: &[Display]) -> bool {
+    cover.is_some_and(|mon| displays.is_empty() || displays.contains(&mon))
+}
 
 // Asked to look now: a window came to the front, or the one in front was
 // sized (the taskbar's hooks, taskbar/). When it was first asked, until
@@ -36,10 +56,11 @@ pub fn wait(most: Duration) -> Option<Instant> {
 
 #[cfg(windows)]
 mod imp {
-    use crate::win32::{Hwnd, MonitorInfo, Rect, CloseHandle, GetClassNameW, GetForegroundWindow, GetMonitorInfoW, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, IsZoomed, MonitorFromWindow, OpenProcess, QueryFullProcessImageNameW};
+    use super::{Display, Watch};
+    use crate::tasks::{is_cloaked, program_of};
+    use crate::win32::{Hwnd, MonitorInfo, Rect, GetClassNameW, GetForegroundWindow, GetMonitorInfoW, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindowVisible, IsZoomed, MonitorFromWindow};
 
     const GWL_EXSTYLE: i32 = -20;
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
     const WS_EX_LAYERED: u32 = 0x0008_0000;
 
@@ -59,9 +80,8 @@ mod imp {
     // taken for one: her top bar and dock stepped aside as the shot began,
     // missing from it, and came back as QQ's own window came to the front
     // (the user, 2026-11-08: QQ截图没办法正常截到顶栏和Dock，一直在争抢/避让).
-    // It changes nothing, either way (covering: None, as one of hers in
-    // front): NVIDIA's overlay over a game (0x8080080) leaves her taskbar
-    // away. A game or a video full screen is an app's own window.
+    // NVIDIA's overlay over a game (0x8080080) leaves her taskbar
+    // away only as long as the game underneath still fills its display.
     const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 
     pub(crate) fn tool_window(ex: u32) -> bool {
@@ -75,27 +95,6 @@ mod imp {
     // the quick settings and notifications.
     const SKIP_PROGRAMS: [&str; 3] = ["searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe"];
 
-    // The file name of the program a window is of, lower case.
-    fn program_of(hwnd: Hwnd) -> String {
-        let mut pid = 0u32;
-        // SAFETY: our own out-parameter, buffer and size; the handle closed.
-        unsafe {
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if process == 0 {
-                return String::new();
-            }
-            let mut path = [0u16; 512];
-            let mut size = 512u32;
-            let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut size) != 0;
-            CloseHandle(process);
-            if !ok {
-                return String::new();
-            }
-            let path = String::from_utf16_lossy(&path[..size as usize]);
-            path.rsplit('\\').next().unwrap_or(&path).to_lowercase()
-        }
-    }
     const GWL_STYLE: i32 = -16;
     // Two bits, WS_BORDER and WS_DLGFRAME: a title bar is both (titled).
     const WS_CAPTION: u32 = 0x00c0_0000;
@@ -134,53 +133,87 @@ mod imp {
         }
     }
 
-    // None: the foreground window is one of ours (keep what was decided).
-    pub fn check(own: &[isize], on: &[(i32, i32, i32, i32)]) -> Option<bool> {
-        covering(own).map(|c| c.is_some_and(|mon| on.is_empty() || on.contains(&mon)))
+    enum View {
+        Clear,
+        Overlay,
+        Full(u32, Display),
     }
 
-    // The display an app full screen covers (x, y, w, h): Some(None) when
-    // none does; None, the foreground window one of ours (keep what was
-    // decided). Her taskbar on the other displays steps aside on its own
-    // display alone (bars.rs).
-    pub fn covering(own: &[isize]) -> Option<Option<(i32, i32, i32, i32)>> {
+    impl Watch {
+        pub fn covering(&mut self, own: &[isize]) -> Option<Display> {
+            // SAFETY: a plain query. A window gone meanwhile reads as clear.
+            let front = unsafe { GetForegroundWindow() } as isize;
+            self.look(front, |h| view(h as Hwnd, own))
+        }
+
+        // A tool window or one of hers can outlive the game under it. Look
+        // again at just that window, not at other apps behind the tool. Its
+        // handle could have been given to another process in the meantime.
+        fn look(&mut self, front: isize, see: impl Fn(isize) -> View) -> Option<Display> {
+            let last = self.last.take();
+            let (hwnd, pid, display) = match see(front) {
+                View::Clear => return None,
+                View::Full(pid, display) => (front, pid, display),
+                View::Overlay => {
+                    let (hwnd, pid) = last?;
+                    match see(hwnd) {
+                        View::Full(owner, display) if owner == pid => (hwnd, pid, display),
+                        _ => return None,
+                    }
+                }
+            };
+            self.last = Some((hwnd, pid));
+            Some(display)
+        }
+    }
+
+    fn view(hwnd: Hwnd, own: &[isize]) -> View {
         // SAFETY: plain user32 calls; the buffers and structs are ours and sized.
         unsafe {
-            let hwnd = GetForegroundWindow();
             if hwnd.is_null() {
-                return Some(None);
+                return View::Clear;
             }
             if own.contains(&(hwnd as isize)) {
-                return None;
-            }
-            if IsWindowVisible(hwnd) == 0 {
-                return Some(None);
+                return View::Overlay;
             }
             let mut name = [0u16; 256];
             let n = GetClassNameW(hwnd, name.as_mut_ptr(), 256).max(0) as usize;
             if SKIP_CLASSES.contains(&String::from_utf16_lossy(&name[..n]).as_str()) {
-                return Some(None);
+                return View::Clear;
             }
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
             if click_through(ex) {
-                return Some(None);
+                return View::Clear;
             }
+            // A tool can take the foreground before it becomes visible
+            // (about 100 ms earlier in the VM). Keep checking the game
+            // underneath throughout, or her strip flashes over it.
             if tool_window(ex) {
-                return None;
+                return View::Overlay;
+            }
+            if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+                return View::Clear;
             }
             let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
             let mut rect = Rect::default();
             if GetWindowRect(hwnd, &mut rect) == 0 {
-                return Some(None);
+                return View::Clear;
             }
             let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, ..Default::default() };
             if GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) == 0 {
-                return Some(None);
+                return View::Clear;
             }
             let m = &info.monitor;
             let mon = (m.left, m.top, m.right - m.left, m.bottom - m.top);
             let covers = fills(style, IsZoomed(hwnd) != 0, (rect.left, rect.top, rect.right, rect.bottom), (m.left, m.top, m.right, m.bottom));
-            Some((covers && !SKIP_PROGRAMS.contains(&program_of(hwnd).as_str())).then_some(mon))
+            if !covers || is_cloaked(hwnd) {
+                return View::Clear;
+            }
+            let (pid, program) = program_of(hwnd);
+            if pid == 0 || SKIP_PROGRAMS.iter().any(|name| name.eq_ignore_ascii_case(&program)) {
+                return View::Clear;
+            }
+            View::Full(pid, mon)
         }
     }
 
@@ -189,25 +222,13 @@ mod imp {
     // a moment (the taskbar hid and came back, a flash, with every shot,
     // 2026-10-10) from a game full screen, before a rule tells them apart.
     pub fn front() -> String {
-        // SAFETY: plain calls; the buffers are ours and sized; the handle closed.
+        // SAFETY: plain queries with our own buffers of the sizes passed.
         unsafe {
             let hwnd = GetForegroundWindow();
             let mut name = [0u16; 256];
             let n = GetClassNameW(hwnd, name.as_mut_ptr(), 256).max(0) as usize;
             let class = String::from_utf16_lossy(&name[..n]);
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, &mut pid);
-            let mut file = String::new();
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-            if process != 0 {
-                let mut path = [0u16; 512];
-                let mut size = 512u32;
-                if QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut size) != 0 {
-                    let path = String::from_utf16_lossy(&path[..size as usize]);
-                    file = path.rsplit('\\').next().unwrap_or(&path).to_string();
-                }
-                CloseHandle(process);
-            }
+            let (_, file) = program_of(hwnd);
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             // And the display it covers.
             let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32, ..Default::default() };
@@ -222,7 +243,74 @@ mod imp {
 
     #[cfg(test)]
     mod tests {
-        use super::{click_through, fills, titled, tool_window};
+        use super::super::on;
+        use super::{click_through, fills, titled, tool_window, View, Watch};
+
+        #[test]
+        fn a_tool_in_front_before_it_shows_still_leaves_the_game_in_charge() {
+            use crate::win32::{test_window, DestroyWindow, SetWindowLongPtrW};
+            use super::{view, GWL_EXSTYLE, WS_EX_TOOLWINDOW};
+
+            let hwnd = test_window();
+            let plain = view(hwnd, &[]);
+            // SAFETY: only the test's own message window, never shown.
+            unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, WS_EX_TOOLWINDOW as isize) };
+            let tool = view(hwnd, &[]);
+            // SAFETY: created on this thread above.
+            unsafe { DestroyWindow(hwnd) };
+            assert!(matches!(plain, View::Clear));
+            assert!(matches!(tool, View::Overlay));
+        }
+
+        #[test]
+        fn a_tool_can_outlive_the_game_under_it() {
+            let display = (0, 0, 1920, 1080);
+            let mut watch = Watch::default();
+            assert_eq!(watch.look(1, |_| View::Full(10, display)), Some(display));
+            for _ in 0..3 {
+                assert_eq!(watch.look(2, |h| if h == 2 { View::Overlay } else { View::Full(10, display) }), Some(display));
+            }
+            // It closed, hid, was minimized or stopped filling the display.
+            assert_eq!(watch.look(2, |h| if h == 2 { View::Overlay } else { View::Clear }), None);
+            assert_eq!(watch.look(2, |h| {
+                assert_eq!(h, 2);
+                View::Overlay
+            }), None);
+        }
+
+        #[test]
+        fn a_new_window_or_another_program_in_front_releases_the_old_one() {
+            let display = (0, 0, 1920, 1080);
+            let mut watch = Watch::default();
+            assert_eq!(watch.look(2, |_| View::Overlay), None);
+            watch.look(1, |_| View::Full(10, display));
+            assert_eq!(watch.look(2, |h| if h == 2 { View::Overlay } else { View::Full(11, display) }), None);
+            watch.look(1, |_| View::Full(10, display));
+            assert_eq!(watch.look(3, |_| View::Clear), None);
+            assert_eq!(watch.look(2, |h| {
+                assert_eq!(h, 2);
+                View::Overlay
+            }), None);
+        }
+
+        #[test]
+        fn her_strips_follow_the_last_full_window_on_its_own_display() {
+            let main = (0, 0, 1920, 1080);
+            let side = (1920, 0, 1280, 720);
+            let mut watch = Watch::default();
+            watch.look(1, |_| View::Full(10, main));
+            watch.look(3, |_| View::Full(12, main));
+            let cover = watch.look(2, |h| match h {
+                2 => View::Overlay,
+                3 => View::Full(12, side),
+                _ => panic!("looked behind the last game"),
+            });
+            assert_eq!(cover, Some(side));
+            assert!(!on(cover, &[main]));
+            assert!(on(cover, &[main, side]));
+            assert!(on(cover, &[]));
+            assert!(!on(None, &[]));
+        }
 
         #[test]
         fn a_screenshot_or_an_overlay_changes_nothing() {
@@ -294,12 +382,10 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
-    pub fn check(_own: &[isize], _on: &[(i32, i32, i32, i32)]) -> Option<bool> {
-        Some(false)
-    }
-
-    pub fn covering(_own: &[isize]) -> Option<Option<(i32, i32, i32, i32)>> {
-        Some(None)
+    impl super::Watch {
+        pub fn covering(&mut self, _own: &[isize]) -> Option<super::Display> {
+            None
+        }
     }
 
     pub fn front() -> String {
@@ -309,4 +395,4 @@ mod imp {
     pub const AVAILABLE: bool = false;
 }
 
-pub use imp::{check, covering, front, AVAILABLE};
+pub use imp::{front, AVAILABLE};

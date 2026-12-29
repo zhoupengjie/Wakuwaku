@@ -392,7 +392,7 @@ fn seen_now(sh: &Shared, mon: Mon) -> bool {
     count(&LOOKS);
     let own = sh.own_windows();
     let shown = imp::desktop_shown(&own);
-    let full = crate::fullscreen::covering(&own).flatten();
+    let full = crate::fullscreen::covering(&own);
     let mons: Vec<Mon> = desks().iter().map(|d| d.mon).collect();
     let list: Vec<(Mon, bool)> = mons.into_iter().map(|m| (m, shown || !(full == Some(m) || crate::tasks::maximized_on(m)))).collect();
     let s = list.iter().find(|(m, _)| *m == mon).map_or(true, |(_, s)| *s);

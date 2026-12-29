@@ -174,11 +174,11 @@ pub fn monitor(sh: &Arc<Shared>) {
 // Another app full screen, looked at on this thread alone
 // (Shared::look_fullscreen); with it, a window maximized on her
 // island's display, and one under it.
-pub fn fullscreen(sh: &Arc<Shared>) {
+pub fn fullscreen(sh: &Arc<Shared>, mut watch: fullscreen::Watch) {
     let watcher = sh.clone();
     spawn_named("fullscreen", move || loop {
         let asked = fullscreen::wait(Duration::from_millis(1500));
-        watcher.look_fullscreen(asked);
+        watcher.look_fullscreen(&mut watch, asked);
         island::look_over_max(&watcher);
         island::look_under(&watcher);
         // The dock out of the way of a window touching it (bars.rs).

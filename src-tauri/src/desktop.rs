@@ -111,7 +111,8 @@ fn setup(app: &mut tauri::App, launch: Desktop) -> Result<(), Box<dyn std::error
     // login, she came up behind it and took the taskbar the moment
     // it was unlocked, 170 s on, and the log said nothing of it (the
     // user's PC, 2026-10-13).
-    if fullscreen::AVAILABLE && fullscreen::check(&[], &sh.displays()) == Some(true) {
+    let mut watch = fullscreen::Watch::default();
+    if fullscreen::AVAILABLE && fullscreen::on(watch.covering(&[]), &sh.displays()) {
         sh.starts_full_screen();
         sh.log(&format!("an app full screen as she starts: {}; her home waits for it to go", fullscreen::front()));
     }
@@ -146,7 +147,7 @@ fn setup(app: &mut tauri::App, launch: Desktop) -> Result<(), Box<dyn std::error
     embed::start(&sh);
     // Another app full screen; then endings held, prompts out of
     // time, sessions gone quiet, the windows on screen.
-    loops::fullscreen(&sh);
+    loops::fullscreen(&sh, watch);
     loops::ticker(&sh);
 
     first_run(&sh, found.is_empty());

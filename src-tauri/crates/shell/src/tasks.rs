@@ -30,6 +30,8 @@ pub struct Keys {
 // display; her island at the top of the screen (island/ look_over_max):
 // one on its display; and (look_under) one under it.
 pub use imp::{maximized, maximized_on, reaches_into};
+#[cfg(windows)]
+pub(crate) use imp::{is_cloaked, program_of};
 
 // Another program's window as a top bar of hers may have to keep it off
 // itself (taskbar/win/work.rs keep_under_bar; its frame as seen: frame): its
@@ -238,6 +240,13 @@ mod imp {
         path.rsplit('\\').next().unwrap_or(path).to_string()
     }
 
+    // The window's process ID, and the name of its program when Windows
+    // lets her read its path.
+    pub(crate) fn program_of(hwnd: Hwnd) -> (u32, String) {
+        let pid = pid_of(hwnd);
+        (pid, file_name(&path_of(pid)))
+    }
+
     // Maximized (not minimized: one put away keeps its maximized state).
     pub fn maximized(hwnd: isize) -> bool {
         // SAFETY: plain queries.
@@ -352,7 +361,7 @@ mod imp {
     }
 
     // Cloaked: on another virtual desktop, or a store app's window not running.
-    fn is_cloaked(hwnd: Hwnd) -> bool {
+    pub(crate) fn is_cloaked(hwnd: Hwnd) -> bool {
         let mut cloaked = 0u32;
         // SAFETY: our own u32, of the size passed.
         let got = unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &mut cloaked as *mut u32 as *mut c_void, 4) };
@@ -1562,9 +1571,9 @@ mod imp {
         }
         let class = class_of(h);
         let tool = ex & WS_EX_TOOLWINDOW != 0 && !["#32768", "tooltips_class32", "SysShadow"].contains(&class.as_str()) && !class.contains("IME");
-        let pid = pid_of(h);
+        let (pid, program) = program_of(h);
         let r = rect_of(h);
-        Some(super::Popup { pid, program: file_name(&path_of(pid)), rect: (r.left, r.top, r.right, r.bottom), tool })
+        Some(super::Popup { pid, program, rect: (r.left, r.top, r.right, r.bottom), tool })
     }
 
     // Windows' search, in front (taskbar/win/flyouts.rs open: pressed again, it closes).

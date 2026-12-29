@@ -4297,6 +4297,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "waku-agents",
+ "waku-runtime",
 ]
 
 [[package]]
@@ -4326,6 +4327,19 @@ dependencies = [
  "serde_json",
  "waku-foundation",
  "windows-core",
+]
+
+[[package]]
+name = "waku-runtime"
+version = "0.4.5"
+dependencies = [
+ "agent-core",
+ "agent-hub",
+ "serde_json",
+ "tempfile",
+ "waku-agents",
+ "waku-foundation",
+ "waku-settings",
 ]
 
 [[package]]
@@ -4372,6 +4386,7 @@ dependencies = [
  "waku-i18n",
  "waku-network",
  "waku-platform",
+ "waku-runtime",
  "waku-settings",
  "webview2-com",
  "windows",

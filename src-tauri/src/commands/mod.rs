@@ -39,7 +39,7 @@ pub async fn session_jump(app: AppHandle, id: String) -> bool {
 // To a session's window (jump.rs), by what the pet knows of it. Blocking: it
 // looks through the processes and windows.
 pub fn jump_to(sh: &Shared, id: &str) -> bool {
-    let target = sh.pet.lock().unwrap().jump_target(id);
+    let target = sh.runtime.sessions.jump_target(id);
     let went = target.is_some_and(|(chain, hints)| {
         let hints: Vec<&str> = hints.iter().map(String::as_str).collect();
         jump::go(id, &chain, &hints)

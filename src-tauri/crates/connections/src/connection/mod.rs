@@ -127,6 +127,20 @@ pub fn tools_here() -> Vec<&'static str> {
 // Agent page has its own, agents.ts).
 pub const ALL: [Agent; 8] = [Agent::Claude, Agent::Codex, Agent::Agy, Agent::Opencode, Agent::Omp, Agent::Zcode, Agent::Dsh, Agent::Reasonix];
 
+/// Installation and activity differ. An installed hook may never have run.
+#[derive(Default)]
+pub struct Activity([std::sync::atomic::AtomicU64; ALL.len()]);
+
+impl Activity {
+    pub fn record(&self, agent: Agent, now: u64) {
+        self.0[slot(agent)].store(now, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    pub fn last_seen(&self, agent: Agent) -> u64 {
+        self.0[slot(agent)].load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
 // Its place in ALL: what is kept for each of them goes by it (shared.rs seen).
 pub fn slot(agent: Agent) -> usize {
     ALL.iter().position(|&a| a == agent).expect("every agent is in ALL")

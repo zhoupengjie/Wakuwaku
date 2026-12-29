@@ -124,7 +124,8 @@ use tauri::Manager;
 // What nearly every part uses of shared.rs, by its short name. Shared is
 // pub here, as it was when it lived here: what it holds (its pub fields'
 // types) counts as used, as before.
-pub use shared::{Responder, Shared};
+pub use shared::Shared;
+use waku_runtime::Responder;
 pub use waku_foundation::{now_ms, spawn_named};
 pub(crate) use shared::shared;
 use shared::DEFAULT_PORT;

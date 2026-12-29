@@ -29,7 +29,8 @@ use serde_json::{json, Map, Value};
 use agent_core::registry::SessionRegistry;
 
 use waku_agents::hook::{event_for, read_event};
-use waku_agents::state::{Hold, Pet, IDLE_HIDE_MIN};
+use waku_agents::state::{Hold, IDLE_HIDE_MIN};
+use waku_runtime::{Sessions, SessionCommand, Snapshot};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join("test").join("fixtures")
@@ -81,7 +82,7 @@ pub fn run(name: &str) -> Value {
     let fixture = placed(&fixture, &dir.to_string_lossy().replace('\\', "/"));
     let hold = fixture["hold"].as_u64().map_or(Hold::Seen, Hold::Secs);
     let home = dsh_home(&fixture["dsh"]);
-    let mut pet = Pet::default();
+    let pet = Sessions::default();
     // The sessions as agent-core keeps them for the apps listening.
     let mut registry = SessionRegistry::default();
     let mut out = Vec::new();
@@ -91,13 +92,13 @@ pub fn run(name: &str) -> Value {
         kept.insert("at".into(), json!(at));
         if let Some(what) = step["do"].as_str() {
             let changed = match what {
-                "seen" => pet.seen(at),
-                "tick" => pet.tick(at),
+                "seen" => pet.command(SessionCommand::Seen, at),
+                "tick" => pet.command(SessionCommand::Tick, at),
                 "stale" => {
                     registry.check_stale(at);
-                    pet.check_stale(at)
+                    pet.command(SessionCommand::CheckStale, at)
                 }
-                "hide" => pet.hide_quiet(at, step["min"].as_u64().unwrap_or(IDLE_HIDE_MIN) * 60_000),
+                "hide" => pet.command(SessionCommand::HideQuiet(step["min"].as_u64().unwrap_or(IDLE_HIDE_MIN) * 60_000), at),
                 _ => panic!("{name}: no step {what}"),
             };
             kept.insert("do".into(), json!(what));
@@ -125,9 +126,9 @@ pub fn run(name: &str) -> Value {
                 }
             }
         }
-        let top = pet.get(at);
+        let Snapshot { now: top, sessions, .. } = pet.snapshot(at);
         kept.insert("shown".into(), json!({ "id": top["id"], "mood": top["mood"], "others": top["others"], "sessions": top["sessions"] }));
-        let mut sessions = pet.list().as_array().cloned().unwrap_or_default();
+        let mut sessions = sessions.as_array().cloned().unwrap_or_default();
         sessions.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
         kept.insert("sessions".into(), Value::Array(sessions));
         let mut known: Vec<Value> = registry.list().into_iter().map(|s| serde_json::to_value(s).unwrap()).collect();

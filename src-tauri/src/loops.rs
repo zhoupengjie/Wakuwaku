@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::{bars, desk, fullscreen, hw, island, lhm, mail, now_ms, pet, plugins, power, screen, settings, spawn_named, widgets, Shared};
-use crate::agents::{app_asks, tokens};
+use crate::agents::tokens;
 use crate::lock::Lock;
 
 // The monitor's thread woken from its wait (setup): its settings changed
@@ -207,26 +207,18 @@ pub fn ticker(sh: &Arc<Shared>) {
             let now = now_ms();
             if n % 2 == 0 {
                 ticker.check_quiet();
-                let hide = ticker.idle_hide_ms();
-                let mut changed = ticker.pet.lock().unwrap().tick(now);
-                if n % 120 == 0 {
-                    changed |= ticker.pet.lock().unwrap().check_stale(now);
-                    // The hub's sessions the same, the apps listening told.
-                    ticker.hub.tick(now);
-                }
-                changed |= ticker.pet.lock().unwrap().hide_quiet(now, hide);
-                if changed {
+                if ticker.runtime.tick(now, n % 120 == 0) {
                     ticker.redraw();
                 }
                 // Each one handed over on its own line, as an answer
                 // is: a prompt let wait its whole time said nothing
                 // (the test session, 2026-10-13).
-                let gone = ticker.asks.lock().unwrap().expire(now);
+                let gone = ticker.runtime.prompts.expire(now);
                 for id in &gone {
                     ticker.log(&format!("prompt {id} handed to the terminal: its time is up"));
                 }
                 // Another program's, its time up: told so (app_asks.rs).
-                let apps = app_asks::expire(now);
+                let apps = ticker.runtime.prompts.expire_apps(now);
                 if apps > 0 {
                     ticker.log(&format!("{apps} app ask(s) let go: their time is up"));
                 }

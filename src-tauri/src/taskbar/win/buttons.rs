@@ -193,22 +193,7 @@ pub(super) fn tasks_loop(sh: Arc<Shared>, notes: Receiver<Note>) {
 // gone out of sight (state.rs is_shown) marks none, its window's button
 // there as ever.
 pub(super) fn mark_sessions(sh: &Shared) {
-    let targets: Vec<(String, String, crate::agents::state::Chain, Vec<String>)> = {
-        let pet = sh.pet.lock().unwrap();
-        let list = pet.list();
-        list.as_array()
-            .map(|all| {
-                all.iter()
-                    .filter(|s| s["jump"] == true)
-                    .filter_map(|s| {
-                        let id = s["id"].as_str()?.to_string();
-                        let (chain, hints) = pet.jump_target(&id)?;
-                        Some((id, s["mood"].as_str().unwrap_or("idle").to_string(), chain, hints))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
+    let targets = sh.runtime.sessions.jump_targets();
     // Found before and still there: kept, looked for anew after a
     // minute (a session may move to another window); not found before:
     // looked for again after a while (many have no window of their own).

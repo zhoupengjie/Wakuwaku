@@ -532,7 +532,7 @@ pub fn any_down() -> Option<bool> {
 // One look at the mouse (cursor in physical px): the window's mode, the
 // page's pointer, her eyes, a drag. Returns ms until the next look.
 pub fn poll(sh: &Arc<Shared>, cursor: (i32, i32)) -> u64 {
-    let is_idle = sh.pet.lock().unwrap().mood(now_ms()) == "idle";
+    let is_idle = sh.runtime.sessions.mood(now_ms()) == "idle";
     let look = sh.config().look;
     let scale = scale(sh);
     let down = primary_down();
@@ -665,7 +665,7 @@ pub fn hover(sh: &Shared, is_over: bool, her: bool) {
     }
     if is_over {
         let shown = {
-            let now = sh.pet.lock().unwrap().get(now_ms());
+            let now = sh.runtime.sessions.current(now_ms());
             let id = now["id"].as_str().unwrap_or("");
             (now["mood"] != "idle" && now["jump"] == true && !id.is_empty()).then(|| id.to_string())
         };
@@ -674,7 +674,7 @@ pub fn hover(sh: &Shared, is_over: bool, her: bool) {
         }
     }
     // The pointer on her: you have seen what she had to say.
-    if is_over && sh.pet.lock().unwrap().seen(now_ms()) {
+    if is_over && sh.runtime.sessions.command(waku_runtime::SessionCommand::Seen, now_ms()) {
         sh.redraw();
     }
 }

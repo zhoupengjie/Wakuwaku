@@ -662,7 +662,7 @@ pub(super) fn give_up() {
         std::thread::sleep(Duration::from_secs(2));
         let lang = sh.lang();
         let (words, label) = (crate::i18n::t(lang, "taskbar.tug"), crate::i18n::t(lang, "taskbar.tugTap"));
-        sh.to_pages("pet:nudge", json!({ "id": "taskbar-tug", "icon": "flag", "words": words, "label": label, "value": "", "private": false, "open": { "tab": "look" } }));
+        sh.to_pages(waku_runtime::PageEvent::Nudge(json!({ "id": "taskbar-tug", "icon": "flag", "words": words, "label": label, "value": "", "private": false, "open": { "tab": "look" } })));
     });
 }
 

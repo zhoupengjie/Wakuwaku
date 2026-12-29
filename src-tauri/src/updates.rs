@@ -445,14 +445,14 @@ pub fn check_now(sh: &Arc<Shared>) {
 // not last, once (before anything else): only while she is in sight and
 // no session needs you (else at a later look).
 fn tell(sh: &Arc<Shared>) {
-    if !sh.is_visible() || sh.pet.lock().unwrap().wants_you() {
+    if !sh.is_visible() || sh.runtime.sessions.wants_you() {
         return;
     }
     let lang = sh.lang();
     let blocked = BLOCKED.lock().unwrap().take();
     if let Some(version) = blocked {
         let words = crate::i18n::t(lang, "update.blocked").replace("{version}", &version);
-        sh.to_pages("pet:nudge", json!({ "id": "update", "icon": "flag", "words": words, "label": crate::i18n::t(lang, "update.blockedTap"), "value": "", "private": false, "open": { "tab": "update" } }));
+        sh.to_pages(waku_runtime::PageEvent::Nudge(json!({ "id": "update", "icon": "flag", "words": words, "label": crate::i18n::t(lang, "update.blockedTap"), "value": "", "private": false, "open": { "tab": "update" } })));
         sh.log(&format!("update: v{version} not lasting told on the island"));
         return;
     }
@@ -461,7 +461,7 @@ fn tell(sh: &Arc<Shared>) {
         return;
     }
     let words = crate::i18n::t(lang, "update.out").replace("{version}", &r.version);
-    sh.to_pages("pet:nudge", json!({ "id": "update", "icon": "star", "words": words, "label": crate::i18n::t(lang, "update.tap"), "value": "", "private": false, "open": { "tab": "update" } }));
+    sh.to_pages(waku_runtime::PageEvent::Nudge(json!({ "id": "update", "icon": "star", "words": words, "label": crate::i18n::t(lang, "update.tap"), "value": "", "private": false, "open": { "tab": "update" } })));
     sh.change(json!({ "updateTold": r.version }));
     sh.log(&format!("update: v{} told on the island", r.version));
 }
@@ -649,10 +649,10 @@ fn install(sh: &Arc<Shared>, r: &Release) -> Result<(), Value> {
     }
     // A prompt waiting for an answer: answered first (the new one would
     // not have it).
-    if !sh.asks.lock().unwrap().is_empty() {
+    if !sh.runtime.prompts.agents_empty() {
         stage(sh, "waiting");
         sh.log("update: a prompt is open: waiting for its answer");
-        while !sh.asks.lock().unwrap().is_empty() {
+        while !sh.runtime.prompts.agents_empty() {
             std::thread::sleep(Duration::from_secs(1));
         }
     }

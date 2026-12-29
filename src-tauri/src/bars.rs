@@ -945,7 +945,7 @@ fn waiting(views: &Value) -> Value {
 #[tauri::command]
 pub fn bar_asks(app: tauri::AppHandle) {
     let sh = crate::shared(&app);
-    if !sh.asks.lock().unwrap().is_empty() {
+    if !sh.runtime.prompts.agents_empty() {
         island::show_asks(&sh);
     }
 }
@@ -1306,7 +1306,7 @@ pub fn refresh(sh: &Shared) {
     let look = taskbar::look_value();
     let spread = spread();
     let edge = island::bars_edge(sh);
-    let asks = waiting(&sh.asks.lock().unwrap().views());
+    let asks = waiting(&sh.runtime.prompts.agent_views());
     let pet = sh.config().pet.clone();
     let sprite = crate::data::pets(&sh.dir).into_iter().find(|p| Some(p.id.as_str()) == pet.as_str());
     // The dock's: the buttons of her strip, in its order (as Win+digit counts

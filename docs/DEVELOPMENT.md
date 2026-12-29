@@ -93,9 +93,13 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/connection/     每家 agent 一个文件，装、移除、看状态：claude.rs（插件、settings.json 里的 hooks）、codex.rs（hooks.json、信任）、agy.rs（hooks.json）、opencode.rs（插件文件）、omp.rs（扩展）、zcode.rs（config.json）、dsh.rs（插件和补丁文件，插件有没有被加载；DSH 自己的 hook 桥）、reasonix.rs（全局 settings.json）；file.rs 是它们共用的读写和备份，versions.rs 是各 agent 文件里写着的版本，mod.rs 是它们共有的（连上没有、写失败的原因）
       src/dsh_bridge.rs   DeepSeek Harness 自己的 hook 桥：装、看状态、修（connection/dsh.rs 决定走插件还是走桥）
       src/tokens.rs       今天的 token：读 Claude Code、Codex、Antigravity、omp、DeepSeek Harness 和 Reasonix 自己的会话记录
+    runtime/              设置快照、会话命令与效果、Agent 和外部应用的审批队列、Hub。实例独立，不连接窗口
+      src/events.rs       宠物和岛共用的页面事件名、消息体和可见性规则
+      src/sessions.rs     会话快照与时间推进，桌面与回放共用
+      src/prompts.rs      各请求的超时上限、取消、决策和交还
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
-    shared.rs             各部分共享的 Shared（设置、会话的心情、各窗口的状态、等着的确认、插件、邮件，各有一把锁）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
+    shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
     main_wait.rs          要等主线程回复的调用都从这里过：Tauri 的窗口 getter（hwnd、outer_position、outer_size、scale_factor、显示器、光标），建窗口、建菜单、弹菜单之前也先 check；不在主线程上时先问 lock.rs 的 none_held
     agents/               桌面进程接收 hook、管理接入、跳转与显示审批面板
       hooks.rs            她的 exe 当 agent 的 hook 跑（--wakuwaku-ensure-running、--wakuwaku-codex-hook，Antigravity、ZCode、DeepSeek Harness、Reasonix 的）：从 stdin 读事件交给端口，确认的回答打印回去，她不在时随会话启动她
@@ -994,7 +998,7 @@ zhoupengjie/Wakuwaku#44：exe 改名后 Run 还指着旧文件，开机什么也
 - **只有宠物时**：打开设置会临时升起一颗岛（`Island.temp`，`payload.islandTemp` 让页面把自己当成"岛开着"），收起后等岛缩回（620ms）再藏起来。设置里切成灵动岛模式，岛就留下来。
 - **数据**：页面打开时取一次快照（`settings_get`），之后 Rust 在状态、确认请求、设置变化时推 `settings:changed`（每秒最多 4 次）。改动先在页面上显示，再发 `settings_set` 补丁，Rust 按白名单校验（每个键能设成什么写在 `config.rs` 的声明里，见下一条；`settings.rs` 的 `is_ok` 查它），大小、显示方式、出门通过窗口去改，她的位置不跳。
 - **键在 Rust 这边**（`config.rs`）：Rust 读的每个设置都在 `config.rs` 里声明一次：常量名、字段名、种类、默认值（新配置从这些默认值开始，`data.rs` 的 `defaults`），比如 `DND dnd: Flag = "dnd" => false`。种类决定字段的类型：`Flag` 只有 `true` 算开、`On` 只有 `false` 算关（都是 `bool`），`Text`、`Num`、`UInt`、`Int`、`YesNo` 是 `Option<String/f64/u64/i64/bool>`（不是这个类型就是 `None`，调用处自己给缺省值，和以前 `as_str().unwrap_or(..)` 一样），`List` 是字符串列表，`Raw` 是原样的 JSON（没有就是 `Null`）。只有页面用、Rust 不读的键只登记默认值，不生成常量和字段。加一个 Rust 要读的设置：在 `config.rs` 里加一行，读的地方用 `sh.config().字段`；`CONFIG_TS_BLESS=1 cargo test -p waku-settings config` 把它写进 `src/shared/config.ts`。**页面能把它设成什么也写在这一行**（2026-11-14 起；之前是 `settings.rs` 里按键名写的一个大 `match`，和声明不在一处）：行尾的 `set <Check>`，`Bool`（true / false）、`OneOf(&["auto", "zh", "en"])`（这几个词之一，`config.ts` 里的类型也跟着是 `'auto' | 'zh' | 'en'`）、`UIntOf(&[32, 48])`（这几个整数之一）、`With(函数)`（布局、列表这类有结构的，函数在 `settings.rs` 或它所属的模块里）、`Asking(函数)`（要问她才知道的：有哪些宠物、快捷键有没有重复）。没写 `set` 的键页面改不了（`config.rs` 的测试 `the_keys_the_pages_may_not_set` 列着是哪几个，多出一个就失败）。只有页面用、Rust 不读、但要经补丁设置的键（`capsule`、`boardSets`、`widgetSize`、`mailAgent`……）也在这里声明一行，只为它的 `set`。
-- **快照**（2026-11-12 起）：`Shared::settings` 是 `Lock<Arc<Config>>`。`sh.config()` 只在锁里拿走一个 Arc 就放锁，之后怎么读都不再碰锁；一处要读几个键时先 `let config = sh.config();`，读到的是同一时刻的。改设置（`Shared::change`、`keep_settings`）在锁里复制一份对象、改、写文件、换上新的快照，旧快照留给还拿着它的人。`config.json` 的格式没变：快照里存着文件的整个对象，页面写进来、`config.rs` 没声明的键，和类型不对的值（比如手改过的文件），都照样原样读进、写回、发给页面（`data.rs` 的测试 `a_key_not_declared_is_kept`，`config.rs` 的测试 `the_snapshot_keeps_the_object_whole`），新旧版本互相兼容。
+- **快照**（2026-11-12 起）：`Runtime::settings` 是 `Lock<Arc<Config>>`。`sh.config()` 只在锁里拿走一个 Arc 就放锁，之后怎么读都不再碰锁；一处要读几个键时先 `let config = sh.config();`，读到的是同一时刻的。改设置（`Shared::change`、`keep_settings`）在锁里复制一份对象、改、写文件、换上新的快照，旧快照留给还拿着它的人。`config.json` 的格式没变：快照里存着文件的整个对象，页面写进来、`config.rs` 没声明的键，和类型不对的值（比如手改过的文件），都照样原样读进、写回、发给页面（`data.rs` 的测试 `a_key_not_declared_is_kept`，`config.rs` 的测试 `the_snapshot_keeps_the_object_whole`），新旧版本互相兼容。
 - **高度**：面板宽 520px，正文高度不超过屏幕（`screen.availHeight` 减去头、页签、脚），超出的在正文里滚动；页签切换时岛的高度用弹簧过渡。
 
 ## 精灵图

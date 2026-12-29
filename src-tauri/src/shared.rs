@@ -1,16 +1,11 @@
-// What every part of her shares: one Shared for the whole run, made as she
-// starts (main.rs setup) and kept in Tauri's state (shared()). The
-// settings, her sessions' moods, her windows' states, the prompts waiting,
-// the widgets, the plugins and the mail, each behind a lock of its own;
-// what needs no lock (out of sight, full screen, quiet); the log; and what
-// the pages are told (redraw, push_asks, push_settings). With it what
-// every part uses alongside: the time (now_ms), a thread with a name, where
-// she is (set_display, set_out, absorb, come_home), and the quit.
+// Desktop host, created once during setup and kept in Tauri's state.
+// The runtime owns settings, sessions and approval queues. Only the host
+// knows how to update windows, menus and desktop services in response.
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use waku_foundation::{now_ms, spawn_named};
 
@@ -21,7 +16,8 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 use crate::frameless;
 use crate::lock::Lock;
 use crate::{backplate, bars, crash, data, desk, focus, fullscreen, i18n, island, logon, mail, notify, pet, plugins, power, screen, settings, shortcuts, taskbar, tray, wallpaper, widgets};
-use crate::agents::{app_asks, asks, connection, state};
+use crate::agents::{asks, connection, state};
+use waku_runtime::{PageEvent, Runtime, Snapshot};
 use crate::config;
 
 // The island's own animation of taking her in, before she counts as in.
@@ -31,25 +27,15 @@ const ABSORB_MS: u64 = 380;
 // agents' hub's (agent-hub PORT), where its other apps find it.
 pub const DEFAULT_PORT: u16 = agent_hub::PORT;
 
-// Answers a held hook request: Some(output), or None to drop it.
-pub type Responder = Box<dyn FnOnce(Option<Value>) + Send>;
-
 // What every part shares. No two of its locks are ever held at once: each
 // a Lock (lock.rs), which says so should a thread take one holding another.
 pub struct Shared {
     pub app: AppHandle,
     pub dir: PathBuf,
     pub port: u16,
-    // Her settings: a snapshot (config.rs Config), handed out by config()
-    // and made anew on each change.
-    pub settings: Lock<Arc<config::Config>>,
-    pub pet: Lock<state::Pet>,
+    pub runtime: Runtime,
     pub win: Lock<pet::Win>,
     pub island: Lock<island::Island>,
-    pub asks: Lock<asks::Asks<Responder>>,
-    // The agents' sessions and events, for other apps on this machine
-    // (agent-hub, server.rs /v1).
-    pub hub: agent_hub::Hub,
     // Plugins in the island (widgets.rs), and what today has seen.
     pub widgets: Lock<widgets::Widgets>,
     pub today: Lock<widgets::Today>,
@@ -64,12 +50,7 @@ pub struct Shared {
     // Nobody at the keyboard or mouse for a while (check_quiet).
     quiet: AtomicBool,
     greeted: AtomicBool,
-    // When each agent's last event came (ms), 0 never, by its place in
-    // connection::ALL (connection::slot): the settings tell connected from
-    // installed, waiting for a session (agents.ts). Codex runs its hooks only
-    // once the person trusts them; omp loads its extension only as it
-    // starts after it was written.
-    pub seen: [std::sync::atomic::AtomicU64; 8],
+    pub activity: connection::Activity,
     is_logging: bool,
     // Our windows' handles: never counted as another app full screen.
     own: Lock<Vec<isize>>,
@@ -95,12 +76,9 @@ impl Shared {
             is_logging,
             dir,
             port,
-            settings: Lock::new("settings", Arc::new(config::Config::from_map(settings))),
-            pet: Lock::new("pet", state::Pet::default()),
+            runtime: Runtime::new(settings, hub),
             win: Lock::new("win", pet::Win::default()),
             island: Lock::new("island", island::Island::default()),
-            asks: Lock::new("asks", asks::Asks::default()),
-            hub,
             widgets: Lock::new("widgets", widgets::Widgets::default()),
             plugins: Lock::new("plugins", plugins::Runner::default()),
             mail: Lock::new("mail", mail::Runner::default()),
@@ -110,7 +88,7 @@ impl Shared {
             by_fullscreen: AtomicBool::new(false),
             quiet: AtomicBool::new(false),
             greeted: AtomicBool::new(false),
-            seen: Default::default(),
+            activity: Default::default(),
             own: Lock::new("own", Vec::new()),
             prev_focus: Lock::new("prev_focus", 0),
             push_pending: AtomicBool::new(false),
@@ -130,38 +108,18 @@ impl Shared {
     // each key, read as its kind reads it), the lock let go as it is handed
     // out. Read it once for several keys: they are then of one moment.
     pub fn config(&self) -> Arc<config::Config> {
-        self.settings.lock().unwrap().clone()
+        self.runtime.config()
     }
 
     // The settings file's object changed by f and written, and a snapshot
     // made of it, all under the lock (two at once each keep the other's).
     // Nothing is told of it: change is the one that redraws.
     pub fn keep_settings(&self, f: impl FnOnce(&mut Map<String, Value>)) {
-        let mut now = self.settings.lock().unwrap();
-        let mut map = now.map().clone();
-        f(&mut map);
-        data::save(&self.dir, &map);
-        *now = Arc::new(config::Config::from_map(map));
+        self.runtime.keep_settings(&self.dir, f);
     }
 
     pub fn lang(&self) -> &'static str {
         i18n::lang(self.config().lang.as_deref().unwrap_or("auto"))
-    }
-
-    pub fn hold(&self) -> state::Hold {
-        match self.config().hold {
-            Some(secs) => state::Hold::Secs(secs),
-            None => state::Hold::Seen,
-        }
-    }
-
-    // How long a session at rest stays in sight with nothing new from it (ms,
-    // 0 always): the idleHideMin setting, or WAKUWAKU_IDLE_HIDE_MS, for a
-    // test that cannot wait (state.rs is_shown).
-    pub fn idle_hide_ms(&self) -> u64 {
-        static TEST: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
-        let test = *TEST.get_or_init(|| std::env::var("WAKUWAKU_IDLE_HIDE_MS").ok().and_then(|s| s.parse().ok()));
-        test.unwrap_or_else(|| self.config().idle_hide_min.unwrap_or(state::IDLE_HIDE_MIN) * 60 * 1000)
     }
 
     pub fn screens(&self) -> screen::Screens {
@@ -232,7 +190,7 @@ impl Shared {
                 power::webview_memory(window, quiet);
             }
             self.log(&format!("quiet: {quiet} (efficiency mode set: {eco}; for {webview_eco} of WebView2's processes; memory {} for {} pages)", if quiet { "low" } else { "normal" }, windows.len()));
-            self.to_pages("pet:quiet", json!({ "on": quiet }));
+            self.to_pages(PageEvent::Quiet(quiet));
             // The plugins' views on the desktop away while nobody is about.
             desk::views(self);
             crate::loops::wake_monitor();
@@ -370,10 +328,7 @@ impl Shared {
 
     // Everything the pages draw from.
     pub fn payload(&self) -> Value {
-        let (mut now, second, list) = {
-            let pet = self.pet.lock().unwrap();
-            (pet.get(now_ms()), pet.second(), pet.list())
-        };
+        let Snapshot { mut now, second, sessions: list } = self.runtime.sessions.snapshot(now_ms());
         let config = self.config();
         let id = config.pet.as_str().unwrap_or("");
         let found = data::pets(&self.dir);
@@ -441,10 +396,11 @@ impl Shared {
         now
     }
 
-    pub(crate) fn to_pages(&self, event: &str, payload: Value) {
+    pub(crate) fn to_pages(&self, event: PageEvent) {
         // Her window hidden (she is home) hears no updates: it gets the
         // whole state as it shows (pet.rs apply_visibility).
-        let pet_hears = event != "pet:update" || pet::is_up(self);
+        let pet_hears = !event.needs_visible_pet() || pet::is_up(self);
+        let (event, payload) = event.into_wire();
         for label in ["pet", "island"] {
             if label == "pet" && !pet_hears {
                 continue;
@@ -455,7 +411,7 @@ impl Shared {
 
     // The mood or the settings changed: the pages, the tray, the settings.
     pub fn redraw(&self) {
-        self.to_pages("pet:update", self.payload());
+        self.to_pages(PageEvent::Update(self.payload()));
         tray::refresh(self);
         self.push_settings();
         // The desktop's widgets (desk/), their words.
@@ -474,10 +430,8 @@ impl Shared {
     // What the prompt panel shows: the agents' prompts, then the codes and
     // links come by mail (mail/codes.rs), which never stand before a prompt.
     pub fn asks_views(&self) -> Value {
-        let mut views = self.asks.lock().unwrap().views();
-        // Other programs' after the agents', before a code come by mail.
+        let mut views = self.runtime.prompts.views();
         if let Value::Array(list) = &mut views {
-            list.extend(app_asks::views());
             list.extend(mail::codes::views());
         }
         views
@@ -485,22 +439,18 @@ impl Shared {
 
     // The prompts waiting changed.
     pub fn push_asks(&self) {
-        let (none, handed) = {
-            let mut asks = self.asks.lock().unwrap();
-            (asks.is_empty(), asks.take_handed())
-        };
-        // The others' read with the agents' let go: one lock at a time.
-        let none = none && app_asks::is_empty() && mail::codes::is_empty();
+        let (none, handed) = self.runtime.prompts.drain_handoffs();
+        let none = none && mail::codes::is_empty();
         let views = self.asks_views();
         // DeepSeek Harness's handed back to its own window: its session waits
         // to be answered there (asks.rs handed_event), as her line says and
         // the apps listening are told.
         for handed in &handed {
             let ev = asks::handed_event(handed);
-            self.hub.publish(&ev, now_ms());
+            self.runtime.hub.publish(&ev, now_ms());
             self.apply_event(&ev, None);
         }
-        self.to_pages("pet:asks", views);
+        self.to_pages(PageEvent::Asks(views));
         self.push_settings();
         // Her taskbar on the other displays says how many wait (bars.rs);
         // her island risen for them goes once they are answered.
@@ -525,43 +475,29 @@ impl Shared {
 
     // A reaction of her own, played once over her mood: { react, say }.
     pub fn react(&self, react: &str, say: Value) {
-        self.to_pages("pet:react", json!({ "react": react, "say": say }));
+        self.to_pages(PageEvent::React(json!({ "react": react, "say": say })));
     }
 
     // An agent's event (from its hook, or POST /state) into her sessions,
     // with where its session runs when that was looked up (server.rs); false
     // when it is nothing to a session she shows.
     pub fn apply_event(&self, ev: &agent_core::event::AgentEvent, chain: Option<state::Chain>) -> bool {
-        use agent_core::event::Agent;
-        // How long an ending stays, read before the sessions' lock: as an
-        // argument it was read with that lock held (the settings' inside it).
-        let hold = self.hold();
-        let out = self.pet.lock().unwrap().apply(ev, chain, now_ms(), hold);
-        let Some(out) = out else { return false };
+        let Some(out) = self.runtime.apply(ev, chain, now_ms()) else { return false };
         if out.turns > 0 || out.worked_ms > 0 {
-            // Reasonix's approvals never come to her, nor
-            // DeepSeek Harness's through its hook bridge (through her plugin
-            // they may: those given on her are counted all the same).
-            // Antigravity's approvals come to her since 2026-10-26 (events/agy.rs).
-            let without_approvals = matches!(ev.agent, Agent::Dsh | Agent::Reasonix);
             self.count_today(|t| {
                 t.begun(out.turns);
-                if without_approvals {
-                    t.agy_turns += out.turns;
-                }
+                t.agy_turns += out.turns_without_approvals;
                 t.worked_ms += out.worked_ms;
             });
         }
-        if out.changed {
+        if out.redraw {
             self.redraw();
         }
-        if let Some(react) = out.react {
-            self.to_pages("pet:react", react);
+        if let Some(react) = out.reaction {
+            self.to_pages(PageEvent::React(react));
         }
-        if !self.config().dnd {
-            for (mood, project) in out.alerts {
-                self.alert(&mood, &project);
-            }
+        for (mood, project) in out.alerts {
+            self.alert(&mood, &project);
         }
         true
     }
@@ -634,11 +570,11 @@ impl Shared {
     // `open` names ({ tab, … }: a letter on the Mail page) instead of the
     // settings as they were.
     pub fn nudge_widget_to(&self, id: &str, words: &str, open: Value) {
-        if !self.is_visible() || !self.config().widget_nudge || !self.is_widget_on(id) || self.pet.lock().unwrap().wants_you() {
+        if !self.is_visible() || !self.config().widget_nudge || !self.is_widget_on(id) || self.runtime.sessions.wants_you() {
             return;
         }
         let Some((label, value, private)) = self.widgets.lock().unwrap().label_of(id) else { return };
-        self.to_pages("pet:nudge", json!({ "id": id, "words": words, "label": label, "value": value, "private": private, "open": open }));
+        self.to_pages(PageEvent::Nudge(json!({ "id": id, "words": words, "label": label, "value": value, "private": private, "open": open })));
     }
 
     // Today's counts changed: kept, and the widget says so.
@@ -773,12 +709,12 @@ impl Shared {
         island::apply_visibility(self);
         // Out of sight, nobody can answer here: the terminal has them.
         if !self.asks_seen() {
-            let n = self.asks.lock().unwrap().dismiss_all();
+            let n = self.runtime.prompts.dismiss_all();
             if n > 0 {
                 self.log(&format!("{n} prompt(s) handed to the terminal: out of sight"));
             }
             // Another program's: it asks its own way (app_asks.rs "away").
-            let apps = app_asks::clear("away");
+            let apps = self.runtime.prompts.clear_apps("away");
             if apps > 0 {
                 self.log(&format!("{apps} app ask(s) let go: out of sight"));
             }

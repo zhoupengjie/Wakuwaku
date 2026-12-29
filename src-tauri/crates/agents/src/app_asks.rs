@@ -30,8 +30,6 @@
 // asks) keep one from passing for an agent's prompt. None comes from a web
 // page (server.rs turned_away), so a program on this computer, which could
 // do more than ask; no token. What is asked is not said in her log.
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use serde_json::{json, Value};
 
 // How the held request is answered: its status and body.
@@ -114,6 +112,8 @@ struct Waiting<R> {
 // The requests waiting, oldest first, and the decisions of the last ten
 // minutes by id. R: what answers a request (the held HTTP request: Reply).
 pub struct Store<R: FnOnce(u16, Value)> {
+    // Above agent prompts and the mail codes starting at 1 << 40.
+    next: u64,
     list: Vec<Waiting<R>>,
     decided: Vec<(String, &'static str, u64)>,
 }
@@ -130,7 +130,13 @@ pub enum Added {
 
 impl<R: FnOnce(u16, Value)> Store<R> {
     pub const fn new() -> Self {
-        Store { list: Vec::new(), decided: Vec::new() }
+        Store { next: 1 << 41, list: Vec::new(), decided: Vec::new() }
+    }
+
+    pub fn next_id(&mut self) -> u64 {
+        let id = self.next;
+        self.next += 1;
+        id
     }
 
     fn finish(&mut self, index: usize, body: Value) {
@@ -224,14 +230,6 @@ impl<R: FnOnce(u16, Value)> Store<R> {
             .map(|w| json!({ "id": w.id, "kind": "app", "session": "", "app": w.asked.app, "title": w.asked.title, "text": w.asked.text, "until": w.deadline }))
             .collect()
     }
-}
-
-// Apart from the agents' prompts (agent-core's count from 1) and the codes
-// come by mail (mail/codes.rs, from 1 << 40).
-static NEXT: AtomicU64 = AtomicU64::new(1 << 41);
-
-pub fn next_id() -> u64 {
-    NEXT.fetch_add(1, Ordering::SeqCst)
 }
 
 #[cfg(test)]
@@ -350,6 +348,8 @@ mod tests {
 
     #[test]
     fn its_ids_are_apart_from_the_agents_and_the_mails() {
-        assert!(NEXT.load(Ordering::SeqCst) >= 1 << 41);
+        let mut store = Store::<Reply>::new();
+        assert_eq!(store.next_id(), 1 << 41);
+        assert_eq!(store.next_id(), (1 << 41) + 1);
     }
 }

@@ -839,11 +839,11 @@ pub fn send_now(sh: &Arc<Shared>) {
 fn tell(sh: &Arc<Shared>) {
     let Some(newest) = pending(&sh.dir).pop() else { return };
     let id = newest.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    if sh.config().crash_told.as_deref() == Some(id.as_str()) || !sh.is_visible() || sh.pet.lock().unwrap().wants_you() {
+    if sh.config().crash_told.as_deref() == Some(id.as_str()) || !sh.is_visible() || sh.runtime.sessions.wants_you() {
         return;
     }
     let lang = sh.lang();
-    sh.to_pages("pet:nudge", json!({ "id": "crash", "icon": "flag", "words": crate::i18n::t(lang, "crash.out"), "label": crate::i18n::t(lang, "crash.tap"), "value": "", "private": false, "open": { "tab": "crash" } }));
+    sh.to_pages(waku_runtime::PageEvent::Nudge(json!({ "id": "crash", "icon": "flag", "words": crate::i18n::t(lang, "crash.out"), "label": crate::i18n::t(lang, "crash.tap"), "value": "", "private": false, "open": { "tab": "crash" } })));
     sh.change(json!({ "crashTold": id }));
     sh.log(&format!("crash: {id} told on the island"));
 }
@@ -980,7 +980,7 @@ pub fn webview_failed(sh: &Arc<Shared>, label: &str, kind: i32, reason: i32, cod
         };
         let sh = sh.clone();
         std::thread::spawn(move || {
-            let names = sh.pet.lock().unwrap().names();
+            let names = sh.runtime.sessions.names();
             let report = report_of(&sh.dir, &found, &names);
             let saved = save(&sh.dir, &found, &report);
             sh.log(&format!("crash: webview report {}", saved.map(|p| p.display().to_string()).unwrap_or_default()));

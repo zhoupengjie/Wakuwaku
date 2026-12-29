@@ -30,9 +30,9 @@ const AGENT_SITES: [(&str, &str); 8] = [
     ("reasonix", "https://github.com/esengine/DeepSeek-Reasonix"),
 ];
 
-// When an agent's last event came (ms), 0 never (shared.rs seen).
+// When an agent's last event came (ms), 0 never (connection::Activity).
 fn seen_at(sh: &Shared, agent: Agent) -> u64 {
-    sh.seen[connection::slot(agent)].load(Ordering::SeqCst)
+    sh.activity.last_seen(agent)
 }
 
 // An agent's block of the snapshot (agents.ts block): how ours stands
@@ -144,10 +144,7 @@ pub fn snapshot(sh: &Shared) -> Value {
         .map(|p| json!({ "id": p.id, "name": p.name, "author": p.author, "url": p.url(), "version": p.version, "codex": p.from_codex, "pack": crate::packs::of_pet(&packs, p), "mine": p.sheet.starts_with(sh.dir.join("pets")) }))
         .collect();
     let paper = crate::paper::now();
-    let (now, sessions) = {
-        let pet = sh.pet.lock().unwrap();
-        (pet.get(now_ms()), pet.list())
-    };
+    let waku_runtime::Snapshot { now, sessions, .. } = sh.runtime.sessions.snapshot(now_ms());
     let (win_light, win_accent) = crate::wallpaper::look();
     // Whether any is connected, as the island tells it (connection/mod.rs).
     if connection::note_connected(connection::any_connected(sh.port)) {
@@ -164,7 +161,7 @@ pub fn snapshot(sh: &Shared) -> Value {
         "pets": pets,
         "now": now,
         "sessions": sessions,
-        "asks": sh.asks.lock().unwrap().views(),
+        "asks": sh.runtime.prompts.agent_views(),
         "isVisible": sh.is_visible(),
         "hidden": sh.hidden.load(Ordering::SeqCst),
         "shortcutsFailed": crate::shortcuts::failed(),
@@ -680,7 +677,7 @@ pub fn apply_patch(sh: &Arc<Shared>, patch: &Value) -> Value {
     if let Some(out) = out {
         set_out(sh, out);
     }
-    if rest.contains_key("dnd") && rest["dnd"] == true && sh.asks.lock().unwrap().dismiss_all() > 0 {
+    if rest.contains_key("dnd") && rest["dnd"] == true && sh.runtime.prompts.dismiss_all() > 0 {
         sh.push_asks();
     }
     let plugins = rest.contains_key("plugins");

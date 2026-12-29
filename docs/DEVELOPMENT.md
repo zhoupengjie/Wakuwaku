@@ -238,6 +238,7 @@ scripts/check-workspace.mjs  检查工作区依赖方向、桌面入口、无界
 scripts/make-icons.js     画图标（node + ImageMagick），输出提交在 src-tauri/icons
 scripts/build-mac.sh      将 macOS 可执行文件、图标和 Info.plist 封装为 Wakuwaku.app
 scripts/build-release.ps1 编译发布用的 exe，不带本机路径（见「构建和运行」）；scripts/gitee-release.ps1 把发布复制到 Gitee
+tools/gpui-island/        独立的 GPUI 灵动岛回放工具，使用 Codex 样本和她的会话逻辑。构建与操作见该目录的 README，不参与正式应用的打包。
 test/                     页面的单元测试（.ts，node --test 直接跑，不需要 npm install；tsconfig.json 带 Node 的类型，stripped.ts 是取页面文件去掉类型后的样子）；fake-imap.cjs、fake-smtp.cjs 是试邮件用的假 IMAP、SMTP 服务器；fake-relay.cjs 是假的崩溃报告中转；fake-lhm.cjs 是假的 LibreHardwareMonitor 网页服务器
 test/fixtures/replay/     重放测试（replay.rs）：<名字>.json 是一家 agent 的一串事件，<名字>.out.json 是每一步的消息和之后的会话；改了 agent 那边的代码，结果变了测试就报出是哪一步。有意改变时 REPLAY_BLESS=1 cargo test replay 重写，再看 git diff
 relay/                    崩溃报告中转（Cloudflare Worker → GitHub issue；阿里云函数计算 → Gitee issue），部署步骤在 relay/README.md

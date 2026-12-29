@@ -43,7 +43,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - run: node ../scripts/check-workspace.mjs
       - run: cargo test --workspace --locked
+      - run: cargo check --locked -p wakuwaku --no-default-features --features custom-protocol
+      - run: cargo run --locked -p waku-headless -- --verify
 
   pages:
     runs-on: windows-latest
@@ -80,4 +83,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - run: node ../scripts/check-workspace.mjs
       - run: cargo test --workspace --locked
+      - run: cargo check --locked -p wakuwaku --no-default-features --features custom-protocol

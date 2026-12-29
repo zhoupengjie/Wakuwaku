@@ -151,8 +151,8 @@ pub fn current() -> &'static str {
 }
 
 // A downloaded exe (or one told to, for tests): only those update.
-pub fn may_update() -> bool {
-    std::env::var("WAKUWAKU_UPDATE_FORCE").as_deref() == Ok("1") || !crate::data::from_source()
+fn may_update(sh: &impl Host) -> bool {
+    sh.accepts_release() && (std::env::var("WAKUWAKU_UPDATE_FORCE").as_deref() == Ok("1") || !crate::data::from_source())
 }
 
 fn test_url(var: &str) -> Option<String> {
@@ -371,6 +371,9 @@ fn places(r: &Release) -> String {
 
 // Looked at now (one look at a time); told on the island if newer.
 pub fn check_now(sh: &Arc<impl Host>) {
+    if !sh.accepts_release() {
+        return;
+    }
     {
         let mut s = STATE.lock().unwrap();
         if s.checking {
@@ -480,8 +483,8 @@ pub fn start(sh: &Arc<impl Host>) {
         std::thread::sleep(Duration::from_secs(60));
         remove_old(tidy.as_ref());
     });
-    if !may_update() {
-        sh.log("update: run from the source tree: not looked for");
+    if !may_update(sh.as_ref()) {
+        sh.log("update: source tree or custom build: not looked for");
         return;
     }
     let sh = sh.clone();
@@ -515,7 +518,8 @@ pub fn view(sh: &impl Host) -> Value {
     });
     json!({
         "current": current(),
-        "may": may_update(),
+        "may": may_update(sh),
+        "custom": !sh.accepts_release(),
         "source": crate::data::from_source(),
         "checking": s.checking,
         "checkedAt": s.checked_at,
@@ -579,7 +583,7 @@ fn stage(sh: &impl Host, stage: &'static str) {
 }
 
 fn install(sh: &Arc<impl Host>, r: &Release) -> Result<(), Value> {
-    if !may_update() {
+    if !may_update(sh.as_ref()) {
         return Err(error("source", ""));
     }
     if r.conflict {

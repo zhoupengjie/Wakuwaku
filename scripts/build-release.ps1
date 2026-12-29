@@ -3,7 +3,8 @@
 # takes it (wakuwaku-v<version>-windows-x64.exe), with no path of the machine
 # that built it inside.
 #
-#   pwsh scripts/build-release.ps1 [-Out <folder>]
+#   pwsh scripts/build-release.ps1 [-Out <folder>] [-WithoutMail]
+# WithoutMail is a custom build, outside the official update channel.
 #
 # A Rust exe names the source file of every place that may panic (an
 # unwrap, an index) in plain text, for the panic's message: her own files by
@@ -25,13 +26,19 @@
 # if one is. The exe goes into -Out (else that target folder), with its size
 # and SHA-256.
 param(
-    [string]$Out
+    [string]$Out,
+    [switch]$WithoutMail
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $tauri = Join-Path $root 'src-tauri'
 $version = (Select-String -LiteralPath (Join-Path $tauri 'Cargo.toml') -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+$build = @('build', '--release', '--locked', '-p', 'wakuwaku')
 $name = "wakuwaku-v$version-windows-x64.exe"
+if ($WithoutMail) {
+    $build += @('--no-default-features', '--features', 'custom-protocol')
+    $name = "wakuwaku-v$version-windows-x64-no-mail.exe"
+}
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
 $sysroot = (& rustc --print sysroot).Trim()
 $target = Join-Path $tauri 'target\asset'
@@ -57,7 +64,7 @@ try {
     "building v$version (remapped: $(($maps | ForEach-Object { $_[1] }) -join ', '))"
     Push-Location $tauri
     try {
-        & cargo build --release
+        & cargo @build
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     } finally {
         Pop-Location

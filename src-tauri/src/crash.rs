@@ -13,6 +13,7 @@ impl Host for Shared {
     fn dir(&self) -> &Path { &self.dir }
     fn config(&self) -> Arc<Config> { Shared::config(self) }
     fn runtime(&self) -> &Runtime { &self.services.runtime }
+    fn accepts_release(&self) -> bool { cfg!(feature = "mail") }
     fn is_visible(&self) -> bool { Shared::is_visible(self) }
     fn lang(&self) -> &'static str { Shared::lang(self) }
     fn log(&self, line: &str) { Shared::log(self, line) }

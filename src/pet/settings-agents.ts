@@ -320,7 +320,7 @@ export function agentsPart(core: SettingsCore) {
   function pageUpdate() {
     const u = st.snap.update || {}
     const version = T('s.updateVersion', { version: u.current || st.snap.version })
-    if (!u.may) return `${sec(T('s.update'))}<div class="grp">${row(esc(version), esc(T('s.updateSource')), '')}</div>`
+    if (!u.may) return `${sec(T('s.update'))}<div class="grp">${row(esc(version), esc(T(u.custom ? 's.updateCustom' : 's.updateSource')), '')}</div>`
     const latest = u.latest
     const newer = !!latest?.newer
     const mb = (n: number) => (n / 1048576).toFixed(1)

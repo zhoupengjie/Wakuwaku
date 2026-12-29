@@ -2,7 +2,7 @@
 # Builds her for macOS and wraps the binary in Wakuwaku.app, so macOS gives
 # her a stable identity (notifications, permissions, login item, Keychain).
 #
-#   scripts/build-mac.sh [debug|release]
+#   scripts/build-mac.sh [debug|release] [--without-mail]
 #
 # The app lands in src-tauri/target/<profile>/bundle/macos/Wakuwaku.app.
 set -euo pipefail
@@ -10,6 +10,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 PROFILE="${1:-debug}"
+BUILD=(--locked -p wakuwaku)
+BUNDLE=macos
+case "${2:-}" in
+  "") ;;
+  --without-mail)
+    BUILD+=(--no-default-features --features custom-protocol)
+    BUNDLE=macos-no-mail
+    ;;
+  *) echo "usage: $0 [debug|release] [--without-mail]" >&2; exit 2 ;;
+esac
 
 export PATH="$HOME/.cargo/bin:$PATH"
 
@@ -17,15 +27,15 @@ cd "$ROOT/src-tauri"
 if [ "$PROFILE" = "release" ]; then
   # WAKUWAKU_ASSET=1: build.rs leaves the source tree out (data.rs), so a
   # release build run from here is not tied to this checkout.
-  WAKUWAKU_ASSET=1 cargo build --locked --release
+  WAKUWAKU_ASSET=1 cargo build "${BUILD[@]}" --release
   TARGET="target/release"
 else
-  cargo build --locked
+  cargo build "${BUILD[@]}"
   TARGET="target/debug"
 fi
 cd "$ROOT"
 
-APP="$ROOT/src-tauri/$TARGET/bundle/macos/Wakuwaku.app"
+APP="$ROOT/src-tauri/$TARGET/bundle/$BUNDLE/Wakuwaku.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/src-tauri/$TARGET/wakuwaku" "$APP/Contents/MacOS/wakuwaku"

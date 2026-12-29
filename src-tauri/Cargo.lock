@@ -4308,6 +4308,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-bridge"
+version = "0.4.5"
+dependencies = [
+ "agent-core",
+ "agent-hub",
+ "serde_json",
+ "tiny_http",
+ "ureq",
+ "waku-agents",
+ "waku-connections",
+ "waku-foundation",
+ "waku-maintenance",
+ "waku-platform",
+ "waku-runtime",
+ "waku-settings",
+]
+
+[[package]]
 name = "waku-connections"
 version = "0.4.5"
 dependencies = [
@@ -4524,6 +4542,7 @@ dependencies = [
  "waku-agents",
  "waku-app",
  "waku-assets",
+ "waku-bridge",
  "waku-connections",
  "waku-desktop",
  "waku-foundation",

@@ -1,0 +1,24 @@
+[package]
+name = "waku-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-foundation = { path = "../foundation" }
+waku-settings = { path = "../settings" }
+waku-platform = { path = "../platform" }
+waku-agents = { path = "../agents" }
+waku-connections = { path = "../connections" }
+waku-runtime = { path = "../runtime" }
+waku-maintenance = { path = "../maintenance" }
+agent-core.workspace = true
+agent-hub.workspace = true
+serde_json.workspace = true
+tiny_http.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+# Her tests make a connection's split fail (server.rs); her builds never have it.
+tiny_http = { workspace = true, features = ["test-failed-split"] }

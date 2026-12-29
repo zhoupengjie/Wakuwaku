@@ -167,13 +167,16 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/updates.rs      软件更新：看 GitHub 和 Gitee 的最新发布、在岛上提示、下载校验替换并重启
       src/starts.rs       启动来源和 Hook 唤醒规则
       src/crash.rs        崩溃报告：panic 钩子、未处理异常过滤器、守护进程看退出码、WebView2 进程挂掉；常开的尾日志、脱敏（redact.rs）、问一次、发到中转
+    bridge/               本地 HTTP、Hook 和审批协议，使用项目补丁版 tiny_http
+      src/server.rs       127.0.0.1:47213 上的 HTTP 接口
+      src/hooks.rs        她的 exe 当 agent 的 hook 跑（--wakuwaku-ensure-running、--wakuwaku-codex-hook，Antigravity、ZCode、DeepSeek Harness、Reasonix 的）：从 stdin 读事件交给端口，确认的回答打印回去，她不在时随会话启动她
+      src/app_asks.rs     本机别的程序请用户批准（POST /ask）：挂着等面板上的批准或拒绝再回复，到期、撤回、看不见时回「没人回答」和原因；和验证码提醒一样接进确认面板（docs/WIDGETS.md）
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
     main_wait.rs          要等主线程回复的调用都从这里过：Tauri 的窗口 getter（hwnd、outer_position、outer_size、scale_factor、显示器、光标），建窗口、建菜单、弹菜单之前也先 check；不在主线程上时先问 lock.rs 的 none_held
-    agents/               桌面进程接收 hook、管理接入、跳转与显示审批面板
-      hooks.rs            她的 exe 当 agent 的 hook 跑（--wakuwaku-ensure-running、--wakuwaku-codex-hook，Antigravity、ZCode、DeepSeek Harness、Reasonix 的）：从 stdin 读事件交给端口，确认的回答打印回去，她不在时随会话启动她
-      app_asks.rs         本机别的程序请用户批准（POST /ask）：挂着等面板上的批准或拒绝再回复，到期、撤回、看不见时回「没人回答」和原因；和验证码提醒一样接进确认面板（docs/WIDGETS.md）
+    agents/               集中引用会话、连接、原生跳转与 Hook 客户端
+    server.rs             HTTP 服务与桌面窗口、调试回调之间的适配
     commands/             页面能调的命令（main.rs 里注册）：pet.rs 是她的窗口和两个页面共用的（ready、悬停、拖动、走路、菜单、确认的回答、键盘），island.rs 是岛的（展开、编辑任务栏、座位、让开、垫板、把她放出来、和 Windows 任务栏的交接），mod.rs 是别的（跳到会话、插件按钮、/debug/eval 的回答）；设置、副屏的条、桌面小工具、邮件、任务栏、插件的命令在各自的模块里
     loops.rs              她隔一会儿看一次的线程：鼠标（pointer）、插件（widgets）、监控（monitor）、全屏（fullscreen）、每半秒的 ticker；鼠标和监控的线程可以提前叫醒（wake_pointer、wake_monitor）
     webview.rs            WebView2 的启动参数（browser_args：在她那块屏的显卡上渲染等）和它放文件的地方
@@ -208,7 +211,6 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     addons/               Tauri 页面命令、调用来源检查、插件 SDK 和 WebView 导航限制，处理插件事件
     mail.rs               可选邮件服务的桌面适配和 15 个页面命令
     tray.rs               托盘图标（随心情变脸）和菜单；任务栏上音量、网络、时钟的右键菜单（照 Windows 的）
-    server.rs             127.0.0.1:47213 上的 HTTP 接口
   icons/                  exe、窗口、托盘和通知的图标（npm 不需要：scripts/make-icons.js 用 ImageMagick 画）
   capabilities/           页面能用的 Tauri 权限：两个窗口都要列进去
   vendor/tiny_http/       打过补丁的 tiny_http 0.12.0：连接出错时丢掉这个连接，不 panic；没有长度的正文读到一段就发一段（/v1/events 要）（见 README.md）

@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::{crash, data, detach, now_ms, starts};
-use crate::agents::{connection, events, jump};
+use crate::{connection, events, jump};
 
 // --- Started by the SessionStart hook ----------------------------------------------------
 

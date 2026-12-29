@@ -9,6 +9,10 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+# Her local HTTP port (server.rs): tiny_http 0.12.0 as patched in
+# vendor/tiny_http (below), which drops a connection it cannot take where
+# 0.12.0 panicked and so ended her.
+tiny_http = "0.12"
 agent-core = { git = "https://github.com/zhoupengjie/agent-hub", tag = "v0.2.7" }
 agent-hub = { git = "https://github.com/zhoupengjie/agent-hub", tag = "v0.2.7" }
 serde = { version = "1", features = ["derive"] }
@@ -52,6 +56,7 @@ authors = ["Pengjie Zhou"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+waku-bridge = { path = "crates/bridge" }
 waku-maintenance = { path = "crates/maintenance" }
 waku-app = { path = "crates/app" }
 waku-desktop = { path = "crates/desktop" }
@@ -84,10 +89,6 @@ tauri = { version = "2", features = ["tray-icon", "image-png", "protocol-asset",
 serde.workspace = true
 serde_json.workspace = true
 sys-locale.workspace = true
-# Her local HTTP port (server.rs): tiny_http 0.12.0 as patched in
-# vendor/tiny_http (below), which drops a connection it cannot take where
-# 0.12.0 panicked and so ended her.
-tiny_http = "0.12"
 ureq.workspace = true
 # The taskbar's tray icons, drawn into PNGs for its page (taskbar.rs); both
 # already in the tree, under Tauri.
@@ -99,13 +100,12 @@ sha2.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [dev-dependencies]
+# The standalone taskbar embedding probe hosts its own test page.
+tiny_http.workspace = true
 waku-platform = { path = "crates/platform", features = ["test-support"] }
 waku-assets = { path = "crates/assets", features = ["test-support"] }
 # A dependency is not built with cfg(test) when its caller is tested.
 waku-foundation = { path = "crates/foundation", features = ["strict-locks"] }
-# Her tests make a connection's split fail (server.rs); her builds never have it.
-tiny_http = { version = "0.12", features = ["test-failed-split"] }
-
 [patch.crates-io]
 # tiny_http 0.12.0 with its connections' failures dropped, not panicked on
 # (vendor/tiny_http/README.md); 0.12.0 is the latest there is, and its master

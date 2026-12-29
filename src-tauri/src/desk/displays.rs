@@ -41,6 +41,7 @@ pub fn read_papers(sh: &Shared) {
 
 // Windows said its colours, the picture or the displays changed, or the
 // half minute is up: looked at again.
+#[cfg(windows)]
 pub(super) fn look_again() {
     let Some(sh) = SHARED.get() else { return };
     let look = look_read();

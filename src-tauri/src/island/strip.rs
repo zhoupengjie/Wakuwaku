@@ -8,6 +8,7 @@ use super::*;
 // taskbar) and the setting (islandEmbed, on unless turned off) says so:
 // embed.rs then looks for Explorer's taskbar along the bottom or the top
 // of her display every second.
+#[cfg(windows)]
 pub fn embedding_wanted(sh: &Shared) -> bool {
     sh.home() != "taskbar" && sh.config().island_edge.as_deref() == Some("taskbar") && sh.config().island_embed != Some(false)
 }
@@ -15,22 +16,26 @@ pub fn embedding_wanted(sh: &Shared) -> bool {
 // Her island laid over Windows' taskbar (islandEdge taskbar, the embedding
 // off): embed.rs makes the taskbar's window its owner, so Windows keeps it
 // over the taskbar as Explorer raises the taskbar (uncover only finds it under one).
+#[cfg(windows)]
 pub fn over_wanted(sh: &Shared) -> bool {
     sh.home() != "taskbar" && sh.config().island_edge.as_deref() == Some("taskbar") && sh.config().island_embed == Some(false)
 }
 
 // The display her home is on, for the capsule to go into its taskbar.
+#[cfg(windows)]
 pub fn home_area(sh: &Shared) -> Option<Area> {
     area(sh)
 }
 
 // Where the island is set to sit (islandPos), for the stretch of the taskbar the capsule goes in.
+#[cfg(windows)]
 pub fn side_wanted(sh: &Shared) -> Side {
     Side::of(sh.config().island_pos.as_deref().unwrap_or("center"))
 }
 
 // The closed capsule as the page has it (logical width and height) and the
 // page's scale; none before the page has said its size (set_stow).
+#[cfg(windows)]
 pub fn closed_size(sh: &Shared) -> Option<(f64, f64, f64)> {
     let isl = sh.island.lock().unwrap();
     let (w, h) = isl.stow.closed;
@@ -40,6 +45,7 @@ pub fn closed_size(sh: &Shared) -> Option<(f64, f64, f64)> {
 // Where her capsule lies in Windows' taskbar now, with the room it has
 // there, or none (out of the taskbar): the window laid about it, shown or
 // hidden (is_shown), and the page told (islandEmbed, islandMx, islandRoom).
+#[cfg(windows)]
 pub fn set_capsule(sh: &Arc<Shared>, laid: crate::embed::Laid) {
     let changed = {
         let mut isl = sh.island.lock().unwrap();
@@ -77,6 +83,7 @@ pub fn set_opened(sh: &Arc<Shared>, on: bool) {
 // inside it with room for its capsule, and not in use (the pointer on it,
 // the button held on her, reaching for her or taking her in, something
 // open in it, the settings, the prompts, risen). None before it is made.
+#[cfg(windows)]
 pub fn parenting(sh: &Shared) -> Option<(isize, (i32, i32), (i32, i32), bool, bool)> {
     let isl = sh.island.lock().unwrap();
     if isl.hwnd == 0 {
@@ -87,6 +94,7 @@ pub fn parenting(sh: &Shared) -> Option<(isize, (i32, i32), (i32, i32), bool, bo
 
 // For embed.rs: whether the island is in use now (used), its window out of
 // Windows' taskbar for it: the capsule's place there is held meanwhile.
+#[cfg(windows)]
 pub fn in_use(sh: &Shared) -> bool {
     used(&sh.island.lock().unwrap())
 }
@@ -323,6 +331,7 @@ pub fn release_bar(sh: &Shared) {
 }
 
 // Explorer started again: it forgot the strip, which is asked for anew.
+#[cfg(windows)]
 pub fn take_strip_again(sh: &Shared) {
     let hwnd = {
         let mut isl = sh.island.lock().unwrap();
@@ -354,6 +363,7 @@ pub fn take_strip_again(sh: &Shared) {
 // along the foot has none), never while it is being taken or given back
 // (SYNCING). Called on the taskbar's thread: nothing here waits on the
 // main thread. The rect Windows grants, or None.
+#[cfg(windows)]
 pub fn reclaim_bar(sh: &Shared) -> Option<(i32, i32, i32, i32)> {
     if SYNCING.load(Ordering::SeqCst) {
         return None;

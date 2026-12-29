@@ -720,6 +720,7 @@ pub fn look_under(sh: &Shared) {
 
 // The keyboard, the network and the volume as they change (taskbar/
 // keys_loop): told the dock, for quick settings in it (splitKeys dock).
+#[cfg(windows)]
 pub fn keys(sh: &Shared, now: &Value) {
     let docks: Vec<String> = BARS.lock().unwrap().iter().filter(|b| b.dock && b.ready).map(|b| b.label.clone()).collect();
     for label in docks {
@@ -729,6 +730,7 @@ pub fn keys(sh: &Shared, now: &Value) {
 
 // Windows' Start menu opened or closed (taskbar/win/flyouts.rs start_seen): the dock's
 // Start button lit as it is open, the dock up meanwhile (poll).
+#[cfg(windows)]
 pub fn start_seen(sh: &Shared, open: bool) {
     let docks: Vec<String> = BARS.lock().unwrap().iter().filter(|b| b.dock).map(|b| b.label.clone()).collect();
     for label in docks {
@@ -761,6 +763,7 @@ pub fn bar_ready(app: tauri::AppHandle, window: WebviewWindow) {
 // display and all of them are from the strip's corner, in its px; told
 // with the rest (refresh). With the desktop's look (taskbar/
 // look_at_desktop: as it changes, and every half minute), off the main thread.
+#[cfg(windows)]
 pub fn read_papers(sh: &Shared) {
     let bars: Vec<(String, Mon, f64)> = BARS.lock().unwrap().iter().filter_map(|b| b.strip.map(|s| (b.label.clone(), s, b.sf))).collect();
     if bars.is_empty() {
@@ -791,6 +794,7 @@ pub fn read_papers(sh: &Shared) {
 
 // A display's wallpaper for a strip's page (mica.ts place): the display and
 // all of them from the strip's corner, in its px.
+#[cfg(windows)]
 fn paper_from(paper: &crate::wallpaper::Paper, strip: Mon, mon: Mon, screen: Mon, sf: f64) -> Value {
     let rel = |(x, y, w, h): Mon| json!([(x - strip.0) as f64 / sf, (y - strip.1) as f64 / sf, w as f64 / sf, h as f64 / sf]);
     let url = paper.file.as_ref().map(|f| format!("{}?v={}", crate::data::asset_url(f), paper.stamp));
@@ -1060,6 +1064,7 @@ fn hide_pop(sh: &Shared) {
 
 // A press anywhere (taskbar/win/presses.rs press hook): off the list and off its strip,
 // it goes, as Windows' own; on the strip, its page has the press.
+#[cfg(windows)]
 pub fn pressed(sh: &Shared, (x, y): (i32, i32)) {
     let inside = |r: Mon| x >= r.0 && y >= r.1 && x < r.0 + r.2 && y < r.1 + r.3;
     // Read out of OPEN before BARS is looked at (against): one lock at a time.

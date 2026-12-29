@@ -623,6 +623,7 @@ fn unclaim(data: &Path) {
 
 // The settings file's own entries with crashReports set (not her defaults:
 // the guard writes it while she is gone).
+#[cfg(windows)]
 fn set_mode_in_file(data: &Path, mode: &str) {
     let mut saved: Map<String, Value> = fs::read_to_string(data.join("config.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     saved.insert("crashReports".into(), json!(mode));
@@ -648,6 +649,7 @@ pub fn guard_said(data: &Path, line: &str) {
 
 // Whether a window's class is one of her main thread's or her taskbar's:
 // the two whose hang leaves the screen without a taskbar (shell.rs HangBack).
+#[cfg(any(windows, test))]
 fn holds_the_strip(class: &str) -> bool {
     matches!(class, "Tauri Window" | "Tao Thread Event Target" | "tray_icon_app" | "WakuwakuTaskbarHost" | "Shell_TrayWnd" | "WakuwakuThumbs")
 }
@@ -671,6 +673,7 @@ fn thread_said(class: &str) -> String {
 // thread or her taskbar's is one not answering now (shell.rs HangBack).
 #[derive(Default)]
 pub struct Hang {
+    #[cfg(windows)]
     since: Option<u64>,
 }
 

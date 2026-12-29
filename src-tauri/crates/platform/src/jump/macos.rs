@@ -364,7 +364,6 @@ fn raise_window(pid: u32, hints: &[String]) {
         fn AXIsProcessTrusted() -> bool;
         fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
         fn AXUIElementCopyAttributeValue(element: CFTypeRef, attribute: *const c_void, value: *mut *mut c_void) -> i32;
-        fn AXUIElementSetAttributeValue(element: CFTypeRef, attribute: *const c_void, value: CFTypeRef) -> i32;
         fn AXUIElementPerformAction(element: CFTypeRef, action: *const c_void) -> i32;
     }
 

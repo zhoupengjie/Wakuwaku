@@ -7,6 +7,7 @@
 // for the taskbar to be as Windows' own is (look).
 
 // How the picture is laid, by DESKTOP_WALLPAPER_POSITION.
+#[cfg(any(windows, test))]
 const POSITIONS: [&str; 6] = ["center", "tile", "stretch", "fit", "fill", "span"];
 
 // Windows' accent colour as #rrggbb.

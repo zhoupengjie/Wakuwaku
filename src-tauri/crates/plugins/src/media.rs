@@ -267,6 +267,7 @@ pub fn app_name(aumid: &str) -> String {
 // How far along a song is now: where the player last said, plus the time
 // since while it plays (Windows keeps the moment it said so; a player says
 // so every few seconds, or on a seek); never past its end.
+#[cfg(any(windows, test))]
 pub fn advanced(position_ms: u64, duration_ms: Option<u64>, since_ms: u64, playing: bool) -> u64 {
     // A moment too long ago (a clock set, a sleep) is not counted on.
     let since = if playing && since_ms < 86_400_000 { since_ms } else { 0 };

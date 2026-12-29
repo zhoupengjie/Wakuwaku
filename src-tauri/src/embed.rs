@@ -1,4 +1,5 @@
 // Her island owns the page, the taskbar owns the native parent and overlay.
+#[cfg(windows)]
 pub use waku_desktop::embed::Laid;
 
 #[cfg(windows)]
@@ -74,9 +75,6 @@ mod imp {
     pub fn is_parented() -> bool {
         false
     }
-    pub fn is_window(hwnd: isize) -> bool {
-        hwnd != 0
-    }
     pub fn lay_child(_pos: (i32, i32), _size: (i32, i32)) {}
     pub fn apply(_sh: &Shared) {}
     pub fn where_() -> serde_json::Value {
@@ -84,4 +82,6 @@ mod imp {
     }
 }
 
-pub use imp::{ is_parented, is_window, lay_child, look_soon, start, stop, where_};
+#[cfg(windows)]
+pub use imp::is_window;
+pub use imp::{is_parented, lay_child, look_soon, start, stop, where_};

@@ -248,6 +248,7 @@ mod imp {
 // Whether a window's rect (x, y, w, h) lies over a work area as a maximized
 // one does: past each of its edges by its frame, no more (40 px at most:
 // 12 at 175%).
+#[cfg(any(windows, test))]
 fn lies_over(r: (i32, i32, i32, i32), work: (i32, i32, i32, i32)) -> bool {
     let past = |d: i32| (0..=40).contains(&d);
     past(work.0 - r.0) && past(work.1 - r.1) && past((r.0 + r.2) - (work.0 + work.2)) && past((r.1 + r.3) - (work.1 + work.3))
@@ -261,6 +262,7 @@ fn lies_over(r: (i32, i32, i32, i32), work: (i32, i32, i32, i32)) -> bool {
 // and over a work area that was the whole display (Windows' own set to hide
 // itself, or the work area put back so by Explorer while her strip is along
 // a side) it was squeezed into the new one, full screen no more.
+#[cfg(any(windows, test))]
 fn refit(at: (i32, i32, i32, i32), was: (i32, i32, i32, i32), now: (i32, i32, i32, i32), whole: (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
     if at == whole || lies_over(at, now) || !lies_over(at, was) {
         return None;
@@ -269,6 +271,7 @@ fn refit(at: (i32, i32, i32, i32), was: (i32, i32, i32, i32), now: (i32, i32, i3
 }
 
 // A rect with each side moved as far as the work area's side moved.
+#[cfg(any(windows, test))]
 fn moved_with(r: (i32, i32, i32, i32), was: (i32, i32, i32, i32), now: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
     let l = r.0 + (now.0 - was.0);
     let t = r.1 + (now.1 - was.1);

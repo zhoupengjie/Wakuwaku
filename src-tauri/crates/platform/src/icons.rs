@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
 use serde_json::{json, Value};
+#[cfg(windows)]
 use crate::lock::Lock;
 
 // The file her icons' places are kept in, in her data folder.

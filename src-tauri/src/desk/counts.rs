@@ -27,6 +27,7 @@ pub(super) fn emit(sh: &Shared, label: &str, event: &str, payload: Value) {
 }
 
 // The main thread's messages counted (WAKUWAKU_DESK_TRACE=1), once.
+#[cfg(windows)]
 pub(super) fn trace_main(sh: &Arc<Shared>) {
     if std::env::var_os("WAKUWAKU_DESK_TRACE").is_none() {
         return;
@@ -44,6 +45,7 @@ pub(super) fn trace_main(sh: &Arc<Shared>) {
 
 // One message the main thread took: by its kind, to a window or to the
 // thread itself (another thread's wake: tao's proxy), posted or sent.
+#[cfg(windows)]
 pub(super) fn traced(hwnd: isize, msg: u32, sent: bool) {
     let Ok(mut trace) = TRACE.try_lock() else { return };
     let Some(list) = trace.as_mut() else { return };

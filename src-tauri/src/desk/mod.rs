@@ -304,6 +304,7 @@ pub fn push_widgets(sh: &Shared) {
 // monitor woken to read for them at once. Looked at as the window in front
 // changes, one is minimized or restored, and every ten seconds while one
 // waits.
+#[cfg(windows)]
 pub fn catch_up(sh: &Shared) {
     *SEEN.lock().unwrap() = None;
     let stale: Vec<Mon> = desks().iter().filter(|d| d.ready && told(&d.label, |t| t.stale)).map(|d| d.mon).collect();
@@ -338,6 +339,7 @@ pub fn views(sh: &Shared) {
 
 // The pages' open menus closed, those picked with Ctrl let go (another
 // window came to the front: a press on it, or on the desktop's own).
+#[cfg(windows)]
 fn close_menus(sh: &Shared) {
     let open: Vec<String> = desks().iter().filter(|d| d.menu || d.picked).map(|d| d.label.clone()).collect();
     for label in open {
@@ -345,6 +347,7 @@ fn close_menus(sh: &Shared) {
     }
 }
 
+#[cfg(any(windows, test))]
 fn any_stale() -> bool {
     TOLD.lock().unwrap().iter().any(|t| t.stale)
 }

@@ -28,9 +28,11 @@ use crate::appbar::Edge;
 use crate::{appbar, taskbar, Shared};
 use crate::lock::Lock;
 
+#[cfg(windows)]
+use waku_desktop::island::used;
 pub use waku_desktop::island::{Reach, Side, SLIM_H, TASKBAR_H, valid_scale};
 use waku_desktop::island::{
-    about, call_look, closed_rect, lay_steps, thickness, used, window_at, zoom_for,
+    about, call_look, closed_rect, lay_steps, thickness, window_at, zoom_for,
     Step, Stow, CAPSULE_HALF, COMPACT_H, TASKBAR_SEAT, TOP,
 };
 
@@ -177,6 +179,7 @@ fn chosen(sh: &Shared, screens: &crate::screen::Screens) -> Option<Area> {
 // Her display's scale: the chosen one's, else the primary's (taskbar/
 // draws its icons at it). Not where the window is: asked on the taskbar's
 // threads, which the window's own state is not read on.
+#[cfg(windows)]
 pub fn scale(sh: &Shared) -> f64 {
     let screens = sh.screens();
     chosen(sh, &screens).or(screens.primary).map_or(1.0, |a| a.sf)

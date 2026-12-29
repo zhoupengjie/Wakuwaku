@@ -19,6 +19,7 @@
 //   icons back <l> <t> <r> <b> <dir>
 //                               as given back: the work area set quietly,
 //                               then icons::given_back
+#[cfg(windows)]
 use waku_platform::icons;
 
 #[cfg(windows)]

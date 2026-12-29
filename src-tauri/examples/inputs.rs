@@ -9,8 +9,10 @@
 //                        as the list prints it), then watched for 3 s
 //
 // Icons are not drawn here: each says the size it was taken at.
+#[cfg(windows)]
 use waku_platform::inputs;
 
+#[cfg(windows)]
 fn draw(icon: isize, size: i32) -> Option<String> {
     (icon != 0).then(|| format!("<icon at {size} px>"))
 }

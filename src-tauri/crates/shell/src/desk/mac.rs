@@ -4,14 +4,12 @@
 // The desktop's icons are Finder's (Accessibility's to place), not read
 // here; Ctrl is read from the keyboard's own state.
 use std::ffi::c_void;
-use std::sync::Arc;
 use std::time::Instant;
 
 use objc2::runtime::AnyObject;
 use objc2::msg_send;
 
 use crate::lock::Lock;
-use crate::Shared;
 
 #[link(name = "AppKit", kind = "framework")]
 extern "C" {}
@@ -34,8 +32,6 @@ pub fn device_of(_name: &str) -> Option<String> {
     None
 }
 
-pub fn start(_sh: &Arc<Shared>) {}
-
 // On the main thread: AppKit's windows are touched there. From the main
 // thread the closure runs as it is; from another, dispatch_sync waits for it.
 fn on_main(f: impl FnOnce() + 'static) {
@@ -56,7 +52,7 @@ fn on_main(f: impl FnOnce() + 'static) {
     });
     // SAFETY: our own block, run on the main queue before dispatch_sync returns.
     unsafe {
-        waku_shell::main_queue::dispatch_main_sync(&*block as *const _ as *mut c_void);
+        crate::main_queue::dispatch_main_sync(&*block as *const _ as *mut c_void);
     }
 }
 

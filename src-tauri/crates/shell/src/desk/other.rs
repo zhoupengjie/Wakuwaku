@@ -1,12 +1,8 @@
 // Elsewhere than Windows: nothing of the desktop's windows runs.
-use std::sync::Arc;
-
-use crate::Shared;
 
 pub fn device_of(_name: &str) -> Option<String> {
     None
 }
-pub fn start(_sh: &Arc<Shared>) {}
 pub fn ctrl_down() -> bool {
     false
 }

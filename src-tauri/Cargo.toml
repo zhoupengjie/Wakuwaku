@@ -124,11 +124,3 @@ winreg.workspace = true
 # already in the tree, under Tauri.
 webview2-com = "0.39"
 windows-core.workspace = true
-[target."cfg(target_os = \"macos\")".dependencies]
-# The island over the menu bar, round the notch (notch.rs): the window's level
-# and the screen's notch; both already in the tree, under Tauri.
-objc2.workspace = true
-objc2-foundation.workspace = true
-# Desktop widgets wait for AppKit on the main queue (desk/mac.rs).
-block2.workspace = true
-libc.workspace = true

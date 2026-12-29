@@ -1,10 +1,33 @@
 // Windows' side of the desktop's windows (desk/mod.rs imp).
 // Windows' calls other parts make too are win32.rs's; those below are
 // the desktop's alone.
-use std::sync::Arc;
+use std::sync::OnceLock;
 
-use super::desks;
-use crate::Shared;
+// WinEvent, the hook and the window procedure all have C signatures.
+// Their callbacks are installed before the first window is created.
+pub struct Hooks {
+    pub windows: fn() -> (Vec<isize>, Option<isize>),
+    pub log: fn(&str),
+    pub placed: fn(),
+    pub close_menus: fn(),
+    pub catch_up: fn(),
+    pub is_quiet: fn() -> bool,
+    pub any_stale: fn() -> bool,
+    pub sync: fn(),
+    pub look_again: fn(),
+    pub wake_pointer: fn(),
+    pub trace_main: fn(),
+    pub message: fn(),
+    pub traced: fn(isize, u32, bool),
+}
+
+static HOOKS: OnceLock<Hooks> = OnceLock::new();
+
+fn look_again() {
+    if let Some(h) = HOOKS.get() {
+        (h.look_again)();
+    }
+}
 use crate::win32::{Hwnd, Msg, WndClassExW, CallNextHookEx, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, FindWindowW, GetAsyncKeyState, GetClassNameW, GetCurrentThreadId, GetMessageW, GetModuleHandleW, GetTickCount, GetWindow, GetWindowLongPtrW, IsIconic, IsWindowVisible, KillTimer, PostMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassExW, SetTimer, SetWinEventHook, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, TranslateMessage, UnhookWinEvent, UnhookWindowsHookEx};
 
 #[repr(C)]
@@ -184,16 +207,16 @@ pub fn take_keys(hwnd: isize, on: bool) {
     unsafe {
         let ex = GetWindowLongPtrW(mine, GWL_EXSTYLE);
         if on {
-            let before = crate::focus::foreground();
+            let before = waku_platform::focus::foreground();
             if before != hwnd {
                 BEFORE.store(before, std::sync::atomic::Ordering::SeqCst);
             }
             SetWindowLongPtrW(mine, GWL_EXSTYLE, ex & !WS_EX_NOACTIVATE);
-            crate::agents::jump::bring_window(hwnd);
+            waku_platform::jump::bring_window(hwnd);
         } else {
             SetWindowLongPtrW(mine, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE);
-            if crate::focus::foreground() == hwnd {
-                crate::focus::set_foreground(BEFORE.swap(0, std::sync::atomic::Ordering::SeqCst));
+            if waku_platform::focus::foreground() == hwnd {
+                waku_platform::focus::set_foreground(BEFORE.swap(0, std::sync::atomic::Ordering::SeqCst));
             }
             keep_all_low();
         }
@@ -248,9 +271,9 @@ pub fn desktop_shown(own: &[isize]) -> bool {
 // windows, right under her home's (the top of those kept on top, then
 // after hers).
 pub fn keep_all_low() {
-    let mine: Vec<isize> = desks().iter().map(|d| d.hwnd).filter(|&h| h != 0).collect();
-    if super::RAISED.load(std::sync::atomic::Ordering::SeqCst) {
-        let home = super::SHARED.get().map_or(0, |sh| crate::island::hwnd(sh));
+    let Some(hooks) = HOOKS.get() else { return };
+    let (mine, raised) = (hooks.windows)();
+    if let Some(home) = raised {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
         for &h in &mine {
             // SAFETY: our own windows; hers only named.
@@ -265,9 +288,9 @@ pub fn keep_all_low() {
     }
     for &h in &mine {
         if let Some(what) = keep_low(h as Hwnd, &mine) {
-            super::count(&super::PLACED);
-            if let Some(sh) = super::SHARED.get() {
-                sh.log(&format!("desk: {what}"));
+            (hooks.placed)();
+            if let Some(hooks) = HOOKS.get() {
+                (hooks.log)(&format!("desk: {what}"));
             }
         }
     }
@@ -278,8 +301,8 @@ pub fn keep_all_low() {
 extern "system" fn on_event(_hook: isize, _event: u32, _hwnd: Hwnd, _object: i32, _child: i32, _thread: u32, _time: u32) {
     keep_all_low();
     // Another window in front: an open menu closes.
-    if let Some(sh) = super::SHARED.get() {
-        super::close_menus(sh);
+    if let Some(hooks) = HOOKS.get() {
+        (hooks.close_menus)();
     }
     // Looked at again a moment later, and once more: shown the desktop
     // (Win+D), the window with the icons comes to the front first and
@@ -294,8 +317,8 @@ extern "system" fn on_event(_hook: isize, _event: u32, _hwnd: Hwnd, _object: i32
         }
     }
     // A desktop seen again: its words caught up.
-    if let Some(sh) = super::SHARED.get() {
-        super::catch_up(sh);
+    if let Some(hooks) = HOOKS.get() {
+        (hooks.catch_up)();
     }
 }
 
@@ -336,17 +359,17 @@ fn arm_paper(hwnd: Hwnd) {
 }
 
 extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
-    super::count(&super::THREAD_MSGS);
+    if let Some(h) = HOOKS.get() { (h.message)(); }
     match msg {
         // The picture, Windows' colours: looked at again, off this
         // thread (Explorer answers the picture's questions), now and
         // each half second for five (SETTLE; set again, it starts over).
         WM_SETTINGCHANGE | WM_DWMCOLORIZATIONCOLORCHANGED => {
             arm_paper(hwnd);
-            std::thread::spawn(super::look_again);
-            SETTLE_LEFT.store(crate::wallpaper::SETTLE_LOOKS, std::sync::atomic::Ordering::SeqCst);
+            std::thread::spawn(look_again);
+            SETTLE_LEFT.store(waku_platform::wallpaper::SETTLE_LOOKS, std::sync::atomic::Ordering::SeqCst);
             // SAFETY: our own window's timer, on its thread.
-            unsafe { SetTimer(hwnd, SETTLE, crate::wallpaper::SETTLE_MS, std::ptr::null()) };
+            unsafe { SetTimer(hwnd, SETTLE, waku_platform::wallpaper::SETTLE_MS, std::ptr::null()) };
             0
         }
         WM_TIMER if wparam == SETTLE => {
@@ -356,17 +379,16 @@ extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -
                 // SAFETY: our own window's timer.
                 unsafe { KillTimer(hwnd, SETTLE) };
             }
-            std::thread::spawn(super::look_again);
+            std::thread::spawn(look_again);
             0
         }
         // The displays: the windows with them, once they have settled.
         WM_DISPLAYCHANGE => {
-            if let Some(sh) = super::SHARED.get() {
-                let sh = sh.clone();
+            if let Some(hooks) = HOOKS.get() {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(1500));
-                    super::sync(&sh);
-                    super::look_again();
+                    (hooks.sync)();
+                    look_again();
                 });
             }
             0
@@ -375,8 +397,8 @@ extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -
             // SAFETY: our own window's one-shot timer.
             unsafe { KillTimer(hwnd, wparam) };
             keep_all_low();
-            if let Some(sh) = super::SHARED.get() {
-                super::catch_up(sh);
+            if let Some(hooks) = HOOKS.get() {
+                (hooks.catch_up)();
             }
             0
         }
@@ -384,10 +406,10 @@ extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -
         // another coming to the front): looked at every ten seconds
         // while one waits, then the timer goes.
         WM_TIMER if wparam == STALE => {
-            if let Some(sh) = super::SHARED.get() {
-                super::catch_up(sh);
+            if let Some(hooks) = HOOKS.get() {
+                (hooks.catch_up)();
             }
-            if !super::any_stale() {
+            if !HOOKS.get().is_some_and(|h| (h.any_stale)()) {
                 // SAFETY: our own window's timer.
                 unsafe { KillTimer(hwnd, STALE) };
             }
@@ -396,8 +418,8 @@ extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -
         // A slideshow's or Spotlight's next picture says nothing: looked
         // at each minute while someone is about.
         WM_TIMER if wparam == PAPER => {
-            if !super::SHARED.get().is_some_and(|sh| sh.is_quiet()) {
-                std::thread::spawn(super::look_again);
+            if !HOOKS.get().is_some_and(|hooks| (hooks.is_quiet)()) {
+                std::thread::spawn(look_again);
             }
             0
         }
@@ -427,8 +449,8 @@ static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 // Windows' broadcasts, the hooks on the window in front, its timers (none
 // running while nothing waits). Asked again: hers put where they belong,
 // on that thread. Gone with the last desktop window (stop).
-pub fn start(sh: &Arc<Shared>) {
-    let _ = super::SHARED.set(sh.clone());
+pub fn start(hooks: Hooks) {
+    let hooks = HOOKS.get_or_init(|| hooks);
     if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         let hwnd = WINDOW.load(std::sync::atomic::Ordering::SeqCst);
         if hwnd != 0 {
@@ -437,9 +459,9 @@ pub fn start(sh: &Arc<Shared>) {
         }
         return;
     }
-    super::trace_main(sh);
+    (hooks.trace_main)();
     crate::spawn_named("desk", || {
-        crate::power::thread_eco();
+        waku_platform::power::thread_eco();
         // SAFETY: our own class, window and hooks, on this thread, which runs their loop.
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
@@ -454,7 +476,7 @@ pub fn start(sh: &Arc<Shared>) {
                 SetWinEventHook(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, 0, on_event, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS),
             ];
             arm_paper(hwnd);
-            if super::any_stale() {
+            if HOOKS.get().is_some_and(|h| (h.any_stale)()) {
                 SetTimer(hwnd, STALE, 10_000, std::ptr::null());
             }
             keep_all_low();
@@ -472,8 +494,8 @@ pub fn start(sh: &Arc<Shared>) {
             DestroyWindow(hwnd);
         }
         STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
-        if let Some(sh) = super::SHARED.get() {
-            sh.log("desk: its thread gone with the last desktop window");
+        if let Some(hooks) = HOOKS.get() {
+            (hooks.log)("desk: its thread gone with the last desktop window");
         }
     });
 }
@@ -587,7 +609,7 @@ extern "system" fn on_key(code: i32, wparam: usize, lparam: isize) -> isize {
             if held != was {
                 CTRL_HELD.store(held, std::sync::atomic::Ordering::Relaxed);
                 CTRL_AT.store(k.time, std::sync::atomic::Ordering::Relaxed);
-                crate::loops::wake_pointer();
+                if let Some(h) = HOOKS.get() { (h.wake_pointer)(); }
             }
         }
     }
@@ -612,8 +634,8 @@ fn keys_start() {
         }
     });
     let put_in = rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap_or(false);
-    if let Some(sh) = super::SHARED.get() {
-        sh.log(&format!("desk: Ctrl watched for widgets picked on the desktop: hook {}", if put_in { "in" } else { "could not be put in" }));
+    if let Some(hooks) = HOOKS.get() {
+        (hooks.log)(&format!("desk: Ctrl watched for widgets picked on the desktop: hook {}", if put_in { "in" } else { "could not be put in" }));
     }
 }
 
@@ -657,7 +679,7 @@ extern "system" fn on_get(code: i32, wparam: usize, lparam: isize) -> isize {
     if code >= 0 && lparam != 0 {
         // SAFETY: the system's MSG for this hook, alive for the call.
         let m = unsafe { &*(lparam as *const Msg) };
-        super::traced(m.hwnd as isize, m.message, false);
+        if let Some(h) = HOOKS.get() { (h.traced)(m.hwnd as isize, m.message, false); }
     }
     // SAFETY: the next hook, as the system asks.
     unsafe { CallNextHookEx(0, code, wparam, lparam) }
@@ -666,7 +688,7 @@ extern "system" fn on_send(code: i32, wparam: usize, lparam: isize) -> isize {
     if code >= 0 && lparam != 0 {
         // SAFETY: the system's CWPSTRUCT for this hook, alive for the call.
         let m = unsafe { &*(lparam as *const CwpStruct) };
-        super::traced(m.hwnd as isize, m.message, true);
+        if let Some(h) = HOOKS.get() { (h.traced)(m.hwnd as isize, m.message, true); }
     }
     // SAFETY: the next hook, as the system asks.
     unsafe { CallNextHookEx(0, code, wparam, lparam) }
@@ -685,8 +707,8 @@ pub fn trace_this_thread() {
 // The desktop's icons on a display: each its grid's cell where it is
 // (icons.rs), in the display's window's px.
 pub fn icons(mon: super::Mon, sf: f64) -> Option<Vec<[f64; 4]>> {
-    crate::icons::with_com(|| {
-        let d = crate::icons::desktop()?;
+    waku_platform::icons::with_com(|| {
+        let d = waku_platform::icons::desktop()?;
         // As its list draws each (its picture and its label, both lines):
         // else where the view puts it, a place of the grid's spacing.
         let drawn: Vec<(i32, i32, i32, i32)> = d.bounds().iter().map(|r| (r.left, r.top, r.right - r.left, r.bottom - r.top)).collect();
@@ -696,6 +718,6 @@ pub fn icons(mon: super::Mon, sf: f64) -> Option<Vec<[f64; 4]>> {
         } else {
             drawn
         };
-        Some(super::blocks_on(&rects, mon, sf))
+        Some(waku_desktop::desk::blocks_on(&rects, mon, sf))
     })
 }

@@ -601,7 +601,7 @@ impl Shared {
             self.apply_visibility();
         }
         if refresh.shortcuts {
-            shortcuts::update(self);
+            shortcuts::update();
         }
         // Her taskbar on the other displays: its material, its buttons' alignment, her language (bars.rs).
         bars::refresh(self);
@@ -656,7 +656,7 @@ impl Shared {
         let _ = self.app.emit_to("island", "pet:full-screen", json!({ "on": is_full }));
         let t = Instant::now();
         self.apply_visibility();
-        shortcuts::update(self);
+        shortcuts::update();
         self.log(&format!("full screen: {} in {} ms", if is_full { "stepped aside" } else { "back" }, t.elapsed().as_millis()));
     }
 

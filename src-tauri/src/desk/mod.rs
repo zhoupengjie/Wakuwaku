@@ -454,7 +454,8 @@ fn create(sh: &Arc<Shared>, label: String, area: Area) {
         let _ = sh.app.run_on_main_thread(move || imp::show_quiet(hwnd));
         #[cfg(not(any(windows, target_os = "macos")))]
         sh.show_window(&win);
-        imp::start(&sh);
+        #[cfg(windows)]
+        imp::start(native_hooks());
         imp::keep_all_low();
         sh.log(&format!("desk: {label} on {:?} at {}%", area.mon, (area.sf * 100.0).round()));
     });
@@ -481,17 +482,40 @@ pub use displays::*;
 pub use drag::*;
 pub use pointer::*;
 
+use waku_shell::desk as imp;
+
 #[cfg(windows)]
-#[path = "win.rs"]
-mod imp;
-
-#[cfg(target_os = "macos")]
-#[path = "mac.rs"]
-mod imp;
-
-#[cfg(not(any(windows, target_os = "macos")))]
-#[path = "other.rs"]
-mod imp;
+fn native_hooks() -> imp::Hooks {
+    imp::Hooks {
+        windows: || {
+            let mine = desks().iter().map(|d| d.hwnd).filter(|&h| h != 0).collect();
+            let raised = RAISED.load(Ordering::SeqCst).then(|| SHARED.get().map_or(0, |sh| crate::island::hwnd(sh)));
+            (mine, raised)
+        },
+        log: |line| {
+            if let Some(sh) = SHARED.get() { sh.log(line); }
+        },
+        placed: || count(&PLACED),
+        close_menus: || {
+            if let Some(sh) = SHARED.get() { close_menus(sh); }
+        },
+        catch_up: || {
+            if let Some(sh) = SHARED.get() { catch_up(sh); }
+        },
+        is_quiet: || SHARED.get().is_some_and(|sh| sh.is_quiet()),
+        any_stale,
+        sync: || {
+            if let Some(sh) = SHARED.get() { sync(sh); }
+        },
+        look_again,
+        wake_pointer: crate::loops::wake_pointer,
+        trace_main: || {
+            if let Some(sh) = SHARED.get() { trace_main(sh); }
+        },
+        message: || count(&THREAD_MSGS),
+        traced,
+    }
+}
 
 #[cfg(test)]
 mod tests {

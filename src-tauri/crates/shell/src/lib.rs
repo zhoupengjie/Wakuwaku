@@ -1,7 +1,7 @@
 //! The system shell, login and display services, usable without her pages.
 //! Her guard and the taskbar probe link the same recovery implementation.
 use waku_foundation::lock;
-#[cfg(target_os = "macos")]
+#[cfg(any(windows, target_os = "macos"))]
 use waku_foundation::spawn_named;
 use waku_settings::data;
 use waku_platform::appbar;
@@ -17,3 +17,6 @@ pub mod logon;
 pub mod main_queue;
 pub mod pins;
 pub mod taskbar;
+pub mod shortcuts;
+pub mod desk;
+pub mod backplate;

@@ -25,3 +25,5 @@ pub mod wallpaper;
 pub mod scheduler;
 pub mod calendar;
 pub mod mouse;
+#[cfg(target_os = "macos")]
+pub mod notch;

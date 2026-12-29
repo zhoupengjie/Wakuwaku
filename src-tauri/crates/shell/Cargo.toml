@@ -6,6 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+waku-desktop = { path = "../desktop" }
 waku-foundation = { path = "../foundation" }
 waku-settings = { path = "../settings" }
 waku-platform = { path = "../platform" }

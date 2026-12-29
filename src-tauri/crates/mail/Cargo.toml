@@ -1,0 +1,33 @@
+[package]
+name = "waku-mail"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-foundation = { path = "../foundation" }
+waku-platform = { path = "../platform" }
+waku-i18n = { path = "../i18n" }
+waku-network = { path = "../network" }
+waku-connections = { path = "../connections" }
+waku-settings = { path = "../settings" }
+waku-widgets = { path = "../widgets" }
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+tokio.workspace = true
+
+# Mail (lib.rs): IMAP over the system's TLS, spoken by io-imap (the library
+# under himalaya; pinned, as it is young and changes often), and letters read.
+native-tls.workspace = true
+mail-parser.workspace = true
+# Letters written (send.rs): the MIME of a letter, its headers encoded.
+mail-builder.workspace = true
+io-imap.workspace = true
+# io-imap's parser (imap-codec) needs nom with alloc, which io-imap alone does
+# not turn on.
+nom.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true

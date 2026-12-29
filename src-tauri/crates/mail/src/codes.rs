@@ -24,8 +24,7 @@ use super::imap::Session;
 use super::letters;
 use super::store::{Folder, Store};
 use super::Account;
-use crate::{now_ms, Shared};
-use tauri::Emitter;
+use crate::{now_ms, Host};
 use crate::lock::Lock;
 
 // --- Finding one ------------------------------------------------------------------------
@@ -565,18 +564,18 @@ pub fn holds(id: u64) -> bool {
 }
 
 // One put up: on the island, with her chime for something waiting.
-fn show(sh: &Shared, found: Found, sender: &str, account: &str) {
+fn show(sh: &impl Host, found: Found, sender: &str, account: &str) {
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     notices().push(Notice { id, found, sender: sender.to_string(), account: account.to_string(), until: now_ms() + SHOWN_MS, copied: false });
     sh.push_asks();
-    let _ = sh.app.emit_to("island", "pet:alert", json!({ "mood": "waiting" }));
+    sh.prompt_waiting();
 }
 
 // Copy ("allow", the panel's first button and the approve key), Open (a
 // link) or Ignore ("deny", the deny key). Copied, it stays a moment saying
 // so; the clipboard is written here, as the island never has the focus a
 // page's own copy would need.
-pub fn answer(sh: &Shared, id: u64, choice: &Value) -> bool {
+pub fn answer(sh: &impl Host, id: u64, choice: &Value) -> bool {
     let action = choice["action"].as_str().unwrap_or("");
     let Some(found) = notices().iter().find(|n| n.id == id).map(|n| n.found.clone()) else { return false };
     let value = match &found {
@@ -597,7 +596,7 @@ pub fn answer(sh: &Shared, id: u64, choice: &Value) -> bool {
         "open" if matches!(found, Found::Link(_)) => {
             dismiss(id);
             crate::spawn_named("open link", move || {
-                crate::agents::jump::open_url(&value);
+                waku_platform::jump::open_url(&value);
             });
             true
         }
@@ -641,7 +640,7 @@ const AT_ONCE: usize = 3;
 // The letters come since the newest unread seen (`since`: None before the
 // first sync, when nothing is new), newest first, each read once
 // (`looked`, kept across connections), for a code or a link.
-pub fn look(sh: &Arc<Shared>, conn: &mut Session, st: &Lock<Store>, account: &Account, since: Option<u32>, looked: &mut HashSet<u32>) {
+pub fn look(sh: &Arc<impl Host>, conn: &mut Session, st: &Lock<Store>, account: &Account, since: Option<u32>, looked: &mut HashSet<u32>) {
     let Some(since) = since else { return };
     if !sh.config().mail_codes {
         return;
@@ -684,7 +683,7 @@ pub fn look(sh: &Arc<Shared>, conn: &mut Session, st: &Lock<Store>, account: &Ac
             continue;
         }
         sh.log(&format!("mail {}: {what} in letter {uid}", account.id));
-        show(sh, found, &sender, &account.address);
+        show(sh.as_ref(), found, &sender, &account.address);
     }
 }
 

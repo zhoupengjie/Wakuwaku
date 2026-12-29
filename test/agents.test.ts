@@ -101,7 +101,7 @@ test('what she can do is what the code does', () => {
   // their ids (its own tests say so, in its repository).
   assert.deepEqual(lit('choose'), ['claude', 'dsh'])
   // Mail: those mail/agent.rs runs.
-  const mail = /const NAMES: \[&str; \d\] = \[([^\]]*)\]/.exec(read('src-tauri/src/mail/agent.rs'))[1]
+  const mail = /const NAMES: \[&str; \d\] = \[([^\]]*)\]/.exec(read('src-tauri/crates/mail/src/agent.rs'))[1]
   assert.deepEqual(lit('mail'), [...mail.matchAll(/"(\w+)"/g)].map(m => m[1]).sort())
   // Today counts every agent; tokens only those tokens.rs reads.
   assert.deepEqual(lit('stats'), Agents.TABLE.map(a => a.id).sort())

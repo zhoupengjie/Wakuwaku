@@ -23,6 +23,7 @@ pub fn open_settings(sh: &Arc<Shared>, tab: Option<&str>) {
     keep_on_top(sh);
     // Mail's agents looked for again while they are open; the monitor's
     // sensors read whole for their list.
+    #[cfg(feature = "mail")]
     crate::mail::agent::watch(sh);
     crate::loops::wake_monitor();
     sh.redraw();

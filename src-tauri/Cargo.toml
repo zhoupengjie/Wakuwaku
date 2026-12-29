@@ -38,6 +38,7 @@ io-imap = { version = "=0.7.1", default-features = false, features = ["client"] 
 nom = { version = "7", default-features = false, features = ["alloc"] }
 url = "2"
 tempfile = "3"
+tokio = { version = "1", features = ["rt"] }
 
 [package]
 name = "wakuwaku"
@@ -50,6 +51,7 @@ authors = ["Pengjie Zhou"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+waku-mail = { path = "crates/mail", optional = true }
 waku-monitor = { path = "crates/monitor" }
 waku-widgets = { path = "crates/widgets" }
 waku-runtime = { path = "crates/runtime" }
@@ -80,16 +82,6 @@ sys-locale.workspace = true
 # 0.12.0 panicked and so ended her.
 tiny_http = "0.12"
 ureq.workspace = true
-# Mail (mail.rs): IMAP over the system's TLS, spoken by io-imap (the library
-# under himalaya; pinned, as it is young and changes often), and letters read.
-native-tls.workspace = true
-mail-parser.workspace = true
-# Letters written (mail/send.rs): the MIME of a letter, its headers encoded.
-mail-builder.workspace = true
-io-imap.workspace = true
-# io-imap's parser (imap-codec) needs nom with alloc, which io-imap alone does
-# not turn on.
-nom.workspace = true
 # The taskbar's tray icons, drawn into PNGs for its page (taskbar.rs); both
 # already in the tree, under Tauri.
 png.workspace = true
@@ -97,7 +89,7 @@ base64.workspace = true
 # The SHA-256 of an update downloaded (updates.rs); already in the tree, under Tauri.
 sha2.workspace = true
 # Tauri's async runtime made with fewer threads (main.rs); already in the tree, under Tauri.
-tokio = { version = "1", features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 waku-platform = { path = "crates/platform", features = ["test-support"] }
@@ -114,7 +106,8 @@ tiny_http = { version = "0.12", features = ["test-failed-split"] }
 tiny_http = { path = "vendor/tiny_http" }
 
 [features]
-default = ["custom-protocol"]
+default = ["custom-protocol", "mail"]
+mail = ["dep:waku-mail"]
 # Serve the pages from the binary; without it Tauri waits for a dev server.
 custom-protocol = ["tauri/custom-protocol"]
 

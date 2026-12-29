@@ -314,13 +314,14 @@ export function settingsPage(Island: IslandFace | null, Picker: PickerFace | nul
   const MOST_FILES = 25 << 20
 
   // The letter left being written, as kept (none begun meanwhile).
-  pet.mail.draft().then(d => {
+  if (TABS.includes('mail')) pet.mail.draft().then(d => {
     if (st.draft || !d || typeof d !== 'object' || !d.account) return
     st.draft = { ...d, files: [], busy: false, error: null, note: null }
     if (st.isOpen) draw()
   })
 
   function keepDraft() {
+    if (!TABS.includes('mail')) return
     clearTimeout(st.draftTimer)
     st.draftTimer = setTimeout(() => pet.mail.keepDraft(st.draft ? { ...st.draft, files: [], busy: false, error: null, note: null } : null), 300)
   }

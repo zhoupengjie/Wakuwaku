@@ -15,14 +15,14 @@ use serde_json::{json, Value};
 
 use super::imap::Fail;
 pub use waku_network::tunnel::agent;
-pub use crate::proxy::{Proxy, Via};
-use crate::proxy::Kind;
-use crate::Shared;
+pub use waku_network::proxy::{Proxy, Via};
+use waku_network::proxy::Kind;
+use crate::Host;
 
 // The way set on the Mail page: the General page's Network proxy (netProxy,
 // Windows' unless set) while it follows that ("follow", and unset: since
 // zhoupengjie/Wakuwaku#68; one set before keeps its way), else its own.
-pub fn setting(sh: &Shared) -> Via {
+pub fn setting(sh: &impl Host) -> Via {
     let page = sh.config().mail_proxy.clone();
     if follows(&page) {
         return Via::of(&sh.config().net_proxy).unwrap_or_default();
@@ -49,7 +49,7 @@ pub fn is_page_way(v: &Value) -> bool {
 }
 
 // The way for one asked from the page: its own, or (null) the page's.
-pub fn chosen(sh: &Shared, own: &Value) -> Option<Via> {
+pub fn chosen(sh: &impl Host, own: &Value) -> Option<Via> {
     if own.is_null() {
         Some(setting(sh))
     } else {
@@ -61,7 +61,7 @@ pub fn chosen(sh: &Shared, own: &Value) -> Option<Via> {
 // that host straight), the one typed in, or none.
 pub fn route(via: &Via, host: &str) -> Option<Proxy> {
     match via {
-        Via::System => crate::proxy::system().filter(|s| !s.bypasses(host)).and_then(|s| s.for_mail()),
+        Via::System => waku_network::proxy::system().filter(|s| !s.bypasses(host)).and_then(|s| s.for_mail()),
         Via::Manual(p) => Some(p.clone()),
         Via::Straight => None,
     }
@@ -69,7 +69,7 @@ pub fn route(via: &Via, host: &str) -> Option<Proxy> {
 
 // Windows' proxy as mail would take it, for the page: { kind, address }, or null.
 pub fn system_view() -> Value {
-    crate::proxy::system().and_then(|s| s.for_mail()).map_or(Value::Null, |p| json!({ "kind": p.kind.name(), "address": p.at() }))
+    waku_network::proxy::system().and_then(|s| s.for_mail()).map_or(Value::Null, |p| json!({ "kind": p.kind.name(), "address": p.at() }))
 }
 
 impl From<waku_network::tunnel::Fail> for Fail {
@@ -96,11 +96,11 @@ pub fn tunnel(p: &Proxy, host: &str, port: u16, timeout: Duration) -> Result<Tcp
 mod tests {
     use crate::lock::Lock;
     use super::*;
-    use crate::mail::imap::Session;
-    use crate::mail::smtp::Smtp;
-    use crate::mail::{Auth, Security, Server};
+    use crate::imap::Session;
+    use crate::smtp::Smtp;
+    use crate::{Auth, Security, Server};
     use std::io::{self, BufRead, BufReader, Read, Write};
-    use crate::proxy::Kind;
+    use waku_network::proxy::Kind;
     use std::net::{Shutdown, TcpListener};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};

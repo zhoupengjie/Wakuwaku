@@ -275,7 +275,7 @@ pub fn session(server: &Server, password: &str, timeout: Duration) -> Result<Smt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mail::proxy::Via;
+    use crate::proxy::Via;
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 

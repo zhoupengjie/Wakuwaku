@@ -222,8 +222,8 @@ fn thread_view(account: &Account, items: &[Item], members: &[usize]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mail::store::Person;
-    use crate::mail::{proxy::Via, Auth, Security, Server};
+    use crate::store::Person;
+    use crate::{proxy::Via, Auth, Security, Server};
 
     fn account() -> Account {
         let server = Server { host: "h".into(), port: 993, security: Security::Ssl, username: "me".into(), auth: Auth::Auto, via: Via::Straight };

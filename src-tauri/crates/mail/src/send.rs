@@ -16,12 +16,11 @@ use mail_builder::headers::address::Address;
 use mail_builder::MessageBuilder;
 use mail_parser::MimeHeaders;
 use serde_json::{json, Value};
-use tauri::AppHandle;
 
 use super::imap::{self, session, Fail};
 use super::store::{self, Folder};
 use super::{account, accounts, discover, keep_accounts, kick, letters, password_of, smtp, split, Account, Server, CONNECT, EDITING};
-use crate::{now_ms, shared, Shared};
+use crate::{now_ms, Host};
 
 // The most a letter may take with it (attachments, before encoding), how
 // many it may go to, how long its text and subject may be.
@@ -111,7 +110,7 @@ fn file_type(kind: &str) -> String {
 }
 
 // The page's letter, checked: Err as it says what is wrong.
-fn draft_of(sh: &Shared, v: &Value) -> Result<Draft, Value> {
+fn draft_of(sh: &impl Host, v: &Value) -> Result<Draft, Value> {
     let account = account(sh, v["account"].as_str().unwrap_or("")).ok_or_else(|| refused("gone", ""))?;
     let line = |key: &str| people_in(v[key].as_str().unwrap_or("")).map_err(|piece| refused("address", &piece.chars().take(80).collect::<String>()));
     let (to, cc, bcc) = (line("to")?, line("cc")?, line("bcc")?);
@@ -211,9 +210,9 @@ fn keeps_sent_itself(host: &str) -> bool {
 }
 
 // The outgoing server found for an account that had none, kept with it.
-fn keep_outgoing(sh: &Arc<Shared>, id: &str, server: Server) {
+fn keep_outgoing(sh: &Arc<impl Host>, id: &str, server: Server) {
     let _editing = EDITING.lock().unwrap();
-    let mut all = accounts(sh);
+    let mut all = accounts(sh.as_ref());
     if let Some(a) = all.iter_mut().find(|a| a.id == id && a.smtp.is_none()) {
         a.smtp = Some(server);
         keep_accounts(sh, &all);
@@ -242,7 +241,7 @@ fn afterwards(account: &Account, password: &str, copy: &[u8]) -> Result<(&'stati
 
 // The copy kept in Sent, kept here too (with its UID there), so the
 // conversation has it at once.
-fn keep_copy(sh: &Shared, account: &Account, mailbox: &str, uid: u32, copy: &[u8]) {
+fn keep_copy(sh: &impl Host, account: &Account, mailbox: &str, uid: u32, copy: &[u8]) {
     let st = store::of(sh, account);
     let mut s = st.lock().unwrap();
     if s.sent.mailbox != mailbox {
@@ -254,7 +253,7 @@ fn keep_copy(sh: &Shared, account: &Account, mailbox: &str, uid: u32, copy: &[u8
     s.save();
 }
 
-fn send(sh: &Arc<Shared>, mut d: Draft) -> Value {
+fn send(sh: &Arc<impl Host>, mut d: Draft) -> Value {
     let password = match password_of(&d.account) {
         Ok(p) => p,
         Err(fail) => return json!({ "ok": false, "error": fail.json() }),
@@ -262,7 +261,7 @@ fn send(sh: &Arc<Shared>, mut d: Draft) -> Value {
     // A letter passed on takes its attachments still wanted.
     if let Some((whose, folder, uid, keep)) = d.forward.take() {
         if !keep.is_empty() {
-            let raw = match letters::raw(sh, &whose, folder, uid) {
+            let raw = match letters::raw(sh.as_ref(), &whose, folder, uid) {
                 Ok(Some(raw)) => raw,
                 Ok(None) => return refused("noLetter", ""),
                 Err(fail) => return json!({ "ok": false, "error": fail.json() }),
@@ -304,8 +303,8 @@ fn send(sh: &Arc<Shared>, mut d: Draft) -> Value {
     }
     // The letter answered, marked so (here and on its server).
     if let Some((a, folder, uid)) = d.answered.take() {
-        if let Some(a) = account(sh, &a) {
-            if let Err(fail) = letters::set_flag(sh, &a, folder, uid, Flag::Answered, "answered", true) {
+        if let Some(a) = account(sh.as_ref(), &a) {
+            if let Err(fail) = letters::set_flag(sh.as_ref(), &a, folder, uid, Flag::Answered, "answered", true) {
                 sh.log(&format!("mail {}: not marked answered: {:?}", a.id, fail));
             }
         }
@@ -313,11 +312,11 @@ fn send(sh: &Arc<Shared>, mut d: Draft) -> Value {
     let copy = message(&d, &id, date, true);
     let kept = afterwards(&d.account, &password, &copy);
     if let Ok((_, Some((mailbox, uid)))) = &kept {
-        keep_copy(sh, &d.account, mailbox, *uid, &copy);
+        keep_copy(sh.as_ref(), &d.account, mailbox, *uid, &copy);
     }
     // Its sync looks at the Sent folder again (Gmail's own copy, or one
     // whose UID the server did not say).
-    kick(sh, &d.account.id);
+    kick(sh.as_ref(), &d.account.id);
     match kept {
         Ok((kept, _)) => json!({ "ok": true, "kept": kept }),
         Err(fail) => {
@@ -331,20 +330,18 @@ fn send(sh: &Arc<Shared>, mut d: Draft) -> Value {
 // of people), subject, text, reply: { account, folder, uid, messageId,
 // references }, forward: { account, folder, uid, keep: [attachment
 // numbers] }, files: [{ name, type, data (base64) }] }.
-#[tauri::command]
-pub async fn mail_send(app: AppHandle, letter: Value) -> Value {
-    let sh = shared(&app);
-    let draft = match draft_of(&sh, &letter) {
+pub async fn mail_send(sh: std::sync::Arc<impl Host>, letter: Value) -> Value {
+    let draft = match draft_of(sh.as_ref(), &letter) {
         Ok(d) => d,
         Err(why) => return why,
     };
-    tauri::async_runtime::spawn_blocking(move || send(&sh, draft)).await.unwrap_or_else(|e| json!({ "ok": false, "error": Fail::Other(e.to_string()).json() }))
+    tokio::task::spawn_blocking(move || send(&sh, draft)).await.unwrap_or_else(|e| json!({ "ok": false, "error": Fail::Other(e.to_string()).json() }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mail::{proxy::Via, Auth, Security};
+    use crate::{proxy::Via, Auth, Security};
 
     #[test]
     fn people_are_read_as_one_types_them() {

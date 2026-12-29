@@ -11,12 +11,11 @@ use std::sync::Arc;
 use io_imap::types::flag::Flag;
 use mail_parser::{Address, Message, MessageParser, MimeHeaders};
 use serde_json::{json, Value};
-use tauri::AppHandle;
 
 use super::imap::{self, session, Fail};
 use super::store::{self, Folder};
 use super::{account, accounts, agent, password_of, status_of, threads, Account, CONNECT};
-use crate::{shared, Shared};
+use crate::Host;
 
 // The most conversations at once, and the most of a letter's text sent to
 // the page.
@@ -489,7 +488,7 @@ impl Filter {
 // letter): the first `count`, how many there are, how many letters the
 // inbox holds; the accounts that cannot be reached, with why; whether a
 // first sync is still under way.
-fn list(sh: &Shared, all: Vec<Account>, count: u32, filter: Filter) -> Value {
+fn list(sh: &impl Host, all: Vec<Account>, count: u32, filter: Filter) -> Value {
     let statuses: Vec<(Account, Value)> = all
         .into_iter()
         .map(|a| {
@@ -516,7 +515,7 @@ fn list(sh: &Shared, all: Vec<Account>, count: u32, filter: Filter) -> Value {
 }
 
 // A letter whole: as kept, else from the server (then kept).
-pub fn raw(sh: &Shared, account: &Account, folder: Folder, uid: u32) -> Result<Option<Vec<u8>>, Fail> {
+pub fn raw(sh: &impl Host, account: &Account, folder: Folder, uid: u32) -> Result<Option<Vec<u8>>, Fail> {
     let st = store::of(sh, account);
     let (kept, name) = {
         let s = st.lock().unwrap();
@@ -540,7 +539,7 @@ pub fn raw(sh: &Shared, account: &Account, folder: Folder, uid: u32) -> Result<O
 
 // A flag put on a letter or taken off: here at once, then on the server;
 // back as it was when the server says no.
-pub fn set_flag(sh: &Shared, account: &Account, folder: Folder, uid: u32, flag: Flag<'static>, what: &str, on: bool) -> Result<(), Fail> {
+pub fn set_flag(sh: &impl Host, account: &Account, folder: Folder, uid: u32, flag: Flag<'static>, what: &str, on: bool) -> Result<(), Fail> {
     let st = store::of(sh, account);
     let name = {
         let mut s = st.lock().unwrap();
@@ -593,24 +592,20 @@ fn gone() -> Value {
 }
 
 // The inbox's conversations: one account's, or ("*") every account's as one.
-#[tauri::command]
-pub async fn mail_letters(app: AppHandle, id: String, count: u32, filter: String) -> Value {
-    let sh = shared(&app);
+pub async fn mail_letters(sh: std::sync::Arc<impl Host>, id: String, count: u32, filter: String) -> Value {
     let filter = Filter::parse(&filter);
-    let all: Vec<Account> = accounts(&sh).into_iter().filter(|a| id == "*" || a.id == id).collect();
+    let all: Vec<Account> = accounts(sh.as_ref()).into_iter().filter(|a| id == "*" || a.id == id).collect();
     if all.is_empty() && id != "*" {
         return gone();
     }
-    tauri::async_runtime::spawn_blocking(move || list(&sh, all, count, filter)).await.unwrap_or_else(|e| failed(Fail::Other(e.to_string())))
+    tokio::task::spawn_blocking(move || list(sh.as_ref(), all, count, filter)).await.unwrap_or_else(|e| failed(Fail::Other(e.to_string())))
 }
 
 // A letter starred, or not any more.
-#[tauri::command]
-pub async fn mail_flag(app: AppHandle, id: String, uid: u32, on: bool, folder: Option<String>) -> Value {
-    let sh = shared(&app);
-    let Some(account) = account(&sh, &id) else { return gone() };
+pub async fn mail_flag(sh: std::sync::Arc<impl Host>, id: String, uid: u32, on: bool, folder: Option<String>) -> Value {
+    let Some(account) = account(sh.as_ref(), &id) else { return gone() };
     let folder = Folder::parse(folder.as_deref().unwrap_or(""));
-    let got = tauri::async_runtime::spawn_blocking(move || set_flag(&sh, &account, folder, uid, Flag::Flagged, "flagged", on)).await.unwrap_or_else(|e| Err(Fail::Other(e.to_string())));
+    let got = tokio::task::spawn_blocking(move || set_flag(sh.as_ref(), &account, folder, uid, Flag::Flagged, "flagged", on)).await.unwrap_or_else(|e| Err(Fail::Other(e.to_string())));
     match got {
         Ok(()) => json!({ "ok": true }),
         Err(fail) => failed(fail),
@@ -620,14 +615,12 @@ pub async fn mail_flag(app: AppHandle, id: String, uid: u32, on: bool, folder: O
 // A letter opened on the page: read whole (as kept, or from the server) and
 // marked read (here at once, on the server just after); with its talk with
 // an agent, if there is one.
-#[tauri::command]
-pub async fn mail_letter(app: AppHandle, id: String, uid: u32, folder: Option<String>) -> Value {
-    let sh = shared(&app);
-    let Some(account) = account(&sh, &id) else { return gone() };
+pub async fn mail_letter(sh: std::sync::Arc<impl Host>, id: String, uid: u32, folder: Option<String>) -> Value {
+    let Some(account) = account(sh.as_ref(), &id) else { return gone() };
     let folder = Folder::parse(folder.as_deref().unwrap_or(""));
     let (sh2, a) = (sh.clone(), account.clone());
-    let got = tauri::async_runtime::spawn_blocking(move || -> Result<Option<(Value, Option<String>)>, Fail> {
-        let Some(raw) = raw(&sh2, &a, folder, uid)? else { return Ok(None) };
+    let got = tokio::task::spawn_blocking(move || -> Result<Option<(Value, Option<String>)>, Fail> {
+        let Some(raw) = raw(sh2.as_ref(), &a, folder, uid)? else { return Ok(None) };
         let Some(m) = parse(&raw) else { return Err(Fail::Other("unreadable".into())) };
         let mid = m.message_id().map(str::to_string);
         Ok(Some((view(&m), mid)))
@@ -640,7 +633,7 @@ pub async fn mail_letter(app: AppHandle, id: String, uid: u32, folder: Option<St
         Err(fail) => return failed(fail),
     };
     let (seen, flagged) = {
-        let st = store::of(&sh, &account);
+        let st = store::of(sh.as_ref(), &account);
         let mut s = st.lock().unwrap();
         // Opened: kept, whatever is kept offline.
         s.opened(folder, uid);
@@ -649,7 +642,7 @@ pub async fn mail_letter(app: AppHandle, id: String, uid: u32, folder: Option<St
     if !seen {
         let (sh2, a) = (Arc::clone(&sh), account.clone());
         std::thread::spawn(move || {
-            if let Err(fail) = set_flag(&sh2, &a, folder, uid, Flag::Seen, "seen", true) {
+            if let Err(fail) = set_flag(sh2.as_ref(), &a, folder, uid, Flag::Seen, "seen", true) {
                 sh2.log(&format!("mail {}: letter {uid} not marked read: {fail:?}", a.id));
             }
         });
@@ -660,7 +653,7 @@ pub async fn mail_letter(app: AppHandle, id: String, uid: u32, folder: Option<St
     letter["account"] = json!(id);
     letter["folder"] = json!(folder.name());
     letter["flagged"] = json!(flagged);
-    json!({ "ok": true, "letter": letter, "talk": agent::talk_view(&sh, &key) })
+    json!({ "ok": true, "letter": letter, "talk": agent::talk_view(sh.as_ref(), &key) })
 }
 
 // A link in a letter, clicked on the Mail page (or its menu's 打开链接),
@@ -670,16 +663,14 @@ pub async fn mail_letter(app: AppHandle, id: String, uid: u32, folder: Option<St
 // and a letter's sender writes the link. The page warns first about one
 // that is not where it says it goes (settings-letter.ts linkWarning). Not
 // said in her log: the address is the letter's.
-#[tauri::command]
-pub async fn mail_open_link(app: AppHandle, url: String) -> bool {
-    let sh = shared(&app);
+pub async fn mail_open_link(sh: std::sync::Arc<impl Host>, url: String) -> bool {
     let Some(url) = web_address(&url) else {
         sh.log("mail: a letter's link not to a web page was not opened");
         return false;
     };
     // ShellExecute may wait for the browser to start: not on the page's turn.
     crate::spawn_named("open link", move || {
-        if !crate::agents::jump::open_url(&url) {
+        if !waku_platform::jump::open_url(&url) {
             sh.log("mail: a letter's link would not open (ShellExecute failed)");
         }
     });

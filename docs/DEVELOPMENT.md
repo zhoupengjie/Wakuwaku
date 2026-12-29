@@ -123,6 +123,9 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/sensors.rs      传感器辅助进程和采样
       src/monitor.rs      系统采样、监控卡片数据、内存、电池与网络统计
       src/wake.rs         监控线程的等待和唤醒
+    mail/                 默认启用的邮件服务。关闭 mail 功能时桌面应用不依赖它
+      src/lib.rs          邮件：找服务器（像 Thunderbird 那样）、IMAP（io-imap）、每个邮箱一个线程盯着收件箱、收件箱和读信、写信和发信（SMTP）、走代理、交给 Claude / Codex / Antigravity、密码存进凭据管理器
+      src/host.rs         邮件向应用请求的服务和事件
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
@@ -166,7 +169,7 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     addons/               第三方插件：从 .zip 装进 <数据目录>/plugins/<id>（校验、解压、原子换入）、注册表、manifest 校验、各插件在灵动岛页面的沙盒 iframe 里跑，用 wakuplugin:// 送文件。mod.rs 是常量和测试；manifest.rs 是 manifest 的读和校验，hosts.rs 是能访问哪些主机，registry.rs 是注册表和每个 id 的安装锁，running.rs 是岛的页面跑哪些，packages.rs 是包的检查、安装、卸载，storage.rs 是插件的存储，files.rs 是 wakuplugin:// 送文件，page.rs 是插件从岛的页面要她做的事
     market.rs             插件市场：读目录（GitHub / Gitee 的 release「market」）、从市场装（大小和 SHA-256 对得上才交给 addons/）、每天看一次更新
     packs.rs              资源包（宠物、壁纸）：装进 <数据目录>/pets/<id> 或 wallpapers/<id>（标上 pack.json，不碰你自己的同名宠物）、更新、卸载时退回默认宠物和留住桌面那一张
-    mail.rs, mail/        邮件：找服务器（像 Thunderbird 那样）、IMAP（io-imap）、每个邮箱一个线程盯着收件箱、收件箱和读信、写信和发信（SMTP）、走代理、交给 Claude / Codex / Antigravity、密码存进凭据管理器
+    mail.rs               可选邮件服务的桌面适配和 15 个页面命令
     tray.rs               托盘图标（随心情变脸）和菜单；任务栏上音量、网络、时钟的右键菜单（照 Windows 的）
     server.rs             127.0.0.1:47213 上的 HTTP 接口
   icons/                  exe、窗口、托盘和通知的图标（npm 不需要：scripts/make-icons.js 用 ImageMagick 画）
@@ -235,6 +238,8 @@ art/                      美术和调查资料，只在本地（只有 art/READ
 cd src-tauri
 cargo run                 # 调试版：有控制台窗口
 cargo build --release     # target/release/wakuwaku.exe：单个文件，约 13 MB，没有控制台
+cargo run -p waku-headless -- --verify    # Windows 上比对所有录制，--list 查看名称
+cargo check -p wakuwaku --no-default-features --features custom-protocol    # 无邮件版，保留内嵌页面
 cargo test --workspace    # Rust 单元测试（含重放测试；agent-core、agent-hub 的测试在它们自己的仓库里跑）
 cd .. && node --test "test/*.test.ts"   # 页面的单元测试（Node 22.18 起）
 npm ci && npm run typecheck               # 页面和测试的类型（TypeScript，见「页面的模块和类型」）
@@ -658,20 +663,26 @@ omp 的计划审批也走这里（`tool_name: "ExitPlanMode"`，面板上标着 
 
 **邮件**：她自己收
 
+默认构建包含 `mail` 功能。关掉时不注册邮件命令，不启动同步或读草稿，设置页也不显示邮件标签。保留已有设置和凭据，重新开启时能继续使用。邮件协议、同步、代理和会话用 `cargo test -p waku-mail` 测试。
+
 设置里的「邮件」页，照 Thunderbird 添加账户的样子：填邮箱地址和密码，点「继续」去找服务器；找到了显示一行设置和来源，下面是折起来的「高级设置」；没找到就直接展开它。点「完成」先真的登录一次（收件和发件服务器都登录），能登录才保存。下面是收件箱：最新的信，点开读一封，右键交给 Claude Code、Codex 或 Antigravity；写信、回复、回复全部、转发，经发件服务器（SMTP）发出去。默认是双栏，像 Thunderbird：左边收件箱，右边读信或写信。
 
 ```
-mail.rs            账户、每个邮箱的同步线程、岛上的插件、设置页的命令、凭据管理器
-mail/discover.rs   找服务器（像 Thunderbird 那样）
-mail/imap.rs       IMAP：连接我们开（TCP、系统 TLS、STARTTLS），协议交给 io-imap
-mail/store.rs      存在本机的邮件：每个邮箱的收件箱和「已发送」，信头索引和整封信
-mail/sync.rs       同步线程：把本机存的和服务器上的对齐，下载整封信，等服务器推
-mail/threads.rs    按会话分组：按 In-Reply-To / References 把收件箱和「已发送」里的信串起来
-mail/letters.rs    邮件页的收件箱：从本机存的读，按会话，全部 / 未读 / 星标；加星、读一封
-mail/agent.rs      把一封信交给 Claude Code / Codex / Antigravity：信下面的对话（或终端里的会话）
-mail/send.rs       发信：新信、回复、转发，用 mail-builder 写成 MIME，经 SMTP 发出，存一份进「已发送」
-mail/smtp.rs       SMTP：自己写的一个小客户端（EHLO、STARTTLS、AUTH PLAIN / LOGIN、MAIL、RCPT、DATA），连接和 IMAP 共用
-mail/proxy.rs      代理：跟随系统 / 手动（HTTP CONNECT、SOCKS5，自己写的）/ 不用；IMAP、SMTP、找服务器都走它
+src/mail.rs        桌面端命令和事件
+crates/mail/src/   下列文件均为独立服务的源文件
+     host.rs       设置、提醒和组件所需的宿主接口
+     lib.rs        账户和同步线程。系统凭据接口在 crates/platform/src/credentials.rs
+     codes.rs      验证码提示
+     discover.rs   找服务器（像 Thunderbird 那样）
+     imap.rs       IMAP：连接我们开（TCP、系统 TLS、STARTTLS），协议交给 io-imap
+     store.rs      存在本机的邮件：每个邮箱的收件箱和「已发送」，信头索引和整封信
+     sync.rs       同步线程：把本机存的和服务器上的对齐，下载整封信，等服务器推
+     threads.rs    按会话分组：按 In-Reply-To / References 把收件箱和「已发送」里的信串起来
+     letters.rs    邮件页的收件箱：从本机存的读，按会话，全部 / 未读 / 星标；加星、读一封
+     agent.rs      把一封信交给 Claude Code / Codex / Antigravity：信下面的对话（或终端里的会话）
+     send.rs       发信：新信、回复、转发，用 mail-builder 写成 MIME，经 SMTP 发出，存一份进「已发送」
+     smtp.rs       SMTP：自己写的一个小客户端（EHLO、STARTTLS、AUTH PLAIN / LOGIN、MAIL、RCPT、DATA），连接和 IMAP 共用
+     proxy.rs      代理：跟随系统 / 手动（HTTP CONNECT、SOCKS5，自己写的）/ 不用；IMAP、SMTP、找服务器都走它
 ```
 
 - **内置的几家**（`discover.rs` 的 `KNOWN`）先查，来源是 `builtin`：现在只有 TU Dresden（`tu-dresden.de` 和学生的 `mailbox.tu-dresden.de`）→ `msx.tu-dresden.de:993` SSL/TLS，发件 `msx.tu-dresden.de:587` STARTTLS，用户名是邮箱地址（ZIH FAQ 的写法），密码是 ZIH 密码。它是学校自己的 Exchange，没有 autoconfig，ISPDB 里也没有，MX 是 DFN 的网关，下面的查找都找不到。msx 在 993 上提供 `AUTH=PLAIN AUTH=NTLM AUTH=GSSAPI`，143 上 STARTTLS 之前 `LOGINDISABLED`；587 上 STARTTLS 之前只有 `AUTH GSSAPI NTLM`，加密后才有 `LOGIN`（465、25 不开）。

@@ -9,7 +9,9 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, WebviewWindow};
 
 use crate::shared::{set_display, set_out};
-use crate::{data, fetch, fullscreen, i18n, island, logon, mail, now_ms, pet, plugins, shared, Shared};
+#[cfg(feature = "mail")]
+use crate::mail;
+use crate::{data, fetch, fullscreen, i18n, island, logon, now_ms, pet, plugins, shared, Shared};
 use crate::agents::connection;
 use crate::config;
 
@@ -155,7 +157,7 @@ pub fn snapshot(sh: &Shared) -> Value {
     let lhm_status = lhm["status"].as_str().unwrap_or("").to_string();
     let monitor_source = crate::hw::Source::of(&sh.config().monitor, &sh.config().monitor_source, lhm_status == "found");
     let lhm_shown = monitor_source == crate::hw::Source::Lhm && sh.settings_open();
-    json!({
+    let snapshot = json!({
         "settings": Value::Object(sh.config().map().clone()),
         "lang": sh.lang(),
         "pets": pets,
@@ -213,23 +215,13 @@ pub fn snapshot(sh: &Shared) -> Value {
         // person (market.rs: asking for more, or all with auto-update off),
         // each with what it newly asks for.
         "marketUpdates": crate::market::updates_view(sh),
-        // The mail accounts, each with how its watch is going.
-        "mail": mail::view(sh),
-        // Who a letter can go to (claude, codex, agy: found or not; looked
-        // for again while the settings are open), and the letters being
-        // read in the background or read this time.
-        "mailAgents": mail::agent::available(),
-        // The models each can be asked for, with the efforts they take.
-        "mailModels": mail::agent::models(sh),
-        "mailTalks": mail::agent::talks(sh),
-        // Windows' proxy as mail would take it (the Mail page's "follow the system").
-        "mailSystemProxy": mail::proxy::system_view(),
         // Windows' proxy as the web takes it (the General page's Network proxy).
         "netSystemProxy": crate::proxy::web_system_view(),
-        // The mail kept changed: the Mail page asks for its list again.
-        "mailRev": mail::rev(),
         "port": sh.port,
-    })
+    });
+    #[cfg(feature = "mail")]
+    let snapshot = mail::with_snapshot(sh, snapshot);
+    snapshot
 }
 
 // One mode's island look: its ground (#rrggbb), how solid (20 to 100 %),
@@ -574,8 +566,12 @@ fn is_ok(sh: &Shared, key: &str, v: &Value) -> bool {
         HostCheck::Plugins => crate::plugins::is_ok(v),
         HostCheck::DeskLayout => is_desk_layout(v),
         HostCheck::IslandLooks => is_island_looks(v),
+        #[cfg(feature = "mail")]
         HostCheck::MailAgent => crate::mail::agent::is_conf_ok(v),
+        #[cfg(feature = "mail")]
         HostCheck::MailProxy => crate::mail::proxy::is_page_way(v),
+        #[cfg(not(feature = "mail"))]
+        HostCheck::MailAgent | HostCheck::MailProxy => false,
         HostCheck::MonitorSource => crate::hw::is_source(v),
         HostCheck::NetProxy => is_net_proxy(v),
         HostCheck::TaskbarLayout => is_taskbar_layout_or_none(v),
@@ -681,8 +677,10 @@ pub fn apply_patch(sh: &Arc<Shared>, patch: &Value) -> Value {
         sh.push_asks();
     }
     let plugins = rest.contains_key("plugins");
+    #[cfg(feature = "mail")]
     let offline = rest.contains_key("mailOffline");
     let net_way = rest.contains_key("netProxy");
+    #[cfg(feature = "mail")]
     let mail_way = rest.contains_key("mailProxy") || net_way;
     let crash_auto = rest.get("crashReports").and_then(Value::as_str) == Some("auto");
     let island_pos = rest.contains_key("islandPos") || rest.contains_key("islandEdge") || rest.contains_key("islandEmbed");
@@ -714,10 +712,12 @@ pub fn apply_patch(sh: &Arc<Shared>, patch: &Value) -> Value {
     }
     // Mail kept offline for more or less: each account's sync at it now,
     // once the setting is there to be read.
+    #[cfg(feature = "mail")]
     if offline {
-        mail::kick_all(sh);
+        mail::kick_all(sh.as_ref());
     }
     // Mail through another way: the accounts that follow the page's, connected again.
+    #[cfg(feature = "mail")]
     if mail_way && mail::sync(sh) {
         sh.redraw();
     }

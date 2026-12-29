@@ -6,7 +6,9 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, WebviewWindow};
 
 use super::is_island;
-use crate::{i18n, island, mail, pet, shared, shortcuts, taskbar, tray};
+#[cfg(feature = "mail")]
+use crate::mail;
+use crate::{i18n, island, pet, shared, shortcuts, taskbar, tray};
 
 #[tauri::command]
 pub async fn pet_ready(app: AppHandle, window: WebviewWindow) {
@@ -104,8 +106,9 @@ pub async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
     }
     // A code come by mail: copied, opened or let go (nothing of it logged,
     // and no approval counted).
+    #[cfg(feature = "mail")]
     if mail::codes::holds(id) {
-        let ok = mail::codes::answer(&sh, id, &choice);
+        let ok = mail::codes::answer(sh.as_ref(), id, &choice);
         sh.log(&format!("mail code {id}: {} -> {ok}", choice["action"].as_str().unwrap_or("?")));
         sh.push_asks();
         return ok;
@@ -132,6 +135,7 @@ pub async fn pet_dismiss(app: AppHandle, id: u64) {
         sh.push_asks();
         return;
     }
+    #[cfg(feature = "mail")]
     if mail::codes::dismiss(id) {
         sh.push_asks();
         return;

@@ -32,13 +32,12 @@ use std::time::{Duration, Instant};
 
 use mail_parser::{Message, MimeHeaders};
 use serde_json::{json, Value};
-use tauri::AppHandle;
 
 use super::letters::{attachments, parse, people, raw as raw_letter, text};
 use super::store::Folder;
 use super::{account, widget_id, Account};
 use crate::scripts::job::Job;
-use crate::{shared, Shared};
+use crate::Host;
 use crate::lock::Lock;
 
 // The longest a turn of a talk may take, the most one may ask at once
@@ -404,7 +403,7 @@ pub fn available() -> Value {
 // installed with the Mail page open shows there by itself, no restart and
 // no reopening (zhoupengjie/Wakuwaku#42). One watch at a time; it ends
 // with the settings.
-pub fn watch(sh: &Arc<Shared>) {
+pub fn watch(sh: &Arc<impl Host>) {
     static WATCHING: AtomicBool = AtomicBool::new(false);
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
@@ -437,8 +436,8 @@ pub fn key(account: &str, uid: u32, message_id: Option<&str>) -> String {
     message_id.filter(|m| !m.trim().is_empty()).map_or_else(|| format!("{account}:{uid}"), |m| m.trim().to_string())
 }
 
-fn home(sh: &Shared) -> PathBuf {
-    sh.dir.join("mail")
+fn home(sh: &impl Host) -> PathBuf {
+    sh.dir().join("mail")
 }
 
 // A subject made safe for a file name, a prompt and a terminal: letters,
@@ -469,7 +468,7 @@ fn file_name(subject: &str) -> String {
 }
 
 // The folder a letter was kept in before (its meta.json says so).
-fn folder_of(sh: &Shared, key: &str) -> Option<PathBuf> {
+fn folder_of(sh: &impl Host, key: &str) -> Option<PathBuf> {
     std::fs::read_dir(home(sh)).ok()?.flatten().map(|e| e.path()).find(|dir| {
         std::fs::read(dir.join("meta.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_some_and(|m| m["key"] == key)
     })
@@ -527,7 +526,7 @@ fn letter_md(m: &Message, kept: &[(String, u64)], zh: bool) -> String {
 }
 
 // The letter kept as a folder (made, or the one made before): its name.
-fn keep(sh: &Shared, account: &Account, uid: u32, raw: &[u8]) -> Result<String, String> {
+fn keep(sh: &impl Host, account: &Account, uid: u32, raw: &[u8]) -> Result<String, String> {
     let m = parse(raw).ok_or("unreadable")?;
     let key = key(&account.id, uid, m.message_id());
     let dir = match folder_of(sh, &key) {
@@ -706,7 +705,7 @@ fn conf_of(all: &Value, agent: Agent) -> Conf {
 // The model and effort in Claude Code's own settings: what --restricted
 // would leave out, so they go on its command line instead.
 fn claude_own() -> (String, String) {
-    let file = crate::agents::connection::claude_settings_file();
+    let file = waku_connections::connection::claude_settings_file();
     let settings: Value = std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     let word = |v: &Value| v.as_str().filter(|s| is_word(s)).unwrap_or("").to_string();
     (word(&settings["model"]), word(&settings["effortLevel"]))
@@ -838,9 +837,9 @@ fn talk_args(agent: Agent, conf: &Conf, hooks: &Path, own: (String, String), cwd
 
 // Her hooks as a Claude Code settings file, for a session that leaves the
 // person's settings out: <data>/mail/.wakuwaku-hooks.json.
-fn hooks_file(sh: &Shared) -> PathBuf {
+fn hooks_file(sh: &impl Host) -> PathBuf {
     let file = home(sh).join(".wakuwaku-hooks.json");
-    let hooks = crate::agents::connection::install(&json!({}), sh.port, false);
+    let hooks = waku_connections::connection::install(&json!({}), sh.port(), false);
     let _ = std::fs::create_dir_all(home(sh));
     let _ = std::fs::write(&file, serde_json::to_string_pretty(&hooks).unwrap_or_default());
     file
@@ -849,7 +848,7 @@ fn hooks_file(sh: &Shared) -> PathBuf {
 // The models each agent can be asked for, for the page: Claude's by alias
 // (the latest of each), Codex's from its own list (models_cache.json), each
 // with the efforts it takes; Antigravity's as agy lists them.
-pub fn models(sh: &Shared) -> Value {
+pub fn models(sh: &impl Host) -> Value {
     static SEEN: Lock<Option<(Instant, Value)>> = Lock::new("mail::agent::models SEEN", None);
     let mut v = {
         let mut seen = SEEN.lock().unwrap();
@@ -876,14 +875,14 @@ const AGY_MODELS_AGAIN: Duration = Duration::from_secs(2 * 60);
 // line; each a model at one effort: gemini-3.8-flash-high): asked in the
 // background when the settings want them (only while they are open), at
 // most every half hour, and the page told when they came; none until then.
-fn agy_models(sh: &Shared) -> Vec<Value> {
+fn agy_models(sh: &impl Host) -> Vec<Value> {
     // When to ask next; what it said last.
     static KNOWN: Lock<(Option<Instant>, Vec<Value>)> = Lock::new("mail::agent::KNOWN", (None, Vec::new()));
     let mut known = KNOWN.lock().unwrap();
     if known.0.is_none_or(|next| Instant::now() >= next) {
         known.0 = Some(Instant::now() + AGY_MODELS_EVERY);
         if let Some(exe) = find("agy") {
-            let (app, cwd) = (sh.app.clone(), home(sh));
+            let (changed, cwd) = (sh.settings_changed(), home(sh));
             std::thread::spawn(move || {
                 let listed = list_agy_models(&exe, &cwd);
                 let mut known = KNOWN.lock().unwrap();
@@ -893,7 +892,7 @@ fn agy_models(sh: &Shared) -> Vec<Value> {
                 }
                 known.1 = listed;
                 drop(known);
-                shared(&app).push_settings();
+                changed();
             });
         }
     }
@@ -946,7 +945,7 @@ fn read_models() -> Value {
         .iter()
         .map(|(id, name)| json!({ "id": id, "name": name, "efforts": claude_efforts }))
         .collect();
-    let cache: Value = std::fs::read(crate::agents::connection::codex_home().join("models_cache.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let cache: Value = std::fs::read(waku_connections::connection::codex_home().join("models_cache.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
     let mut codex: Vec<(i64, Value)> = cache["models"]
         .as_array()
         .into_iter()
@@ -1142,13 +1141,13 @@ fn hear(talk: &mut Talk, line: &str) -> bool {
 // job, ended after TURN_FOR. Antigravity, silent after a tool of its was
 // refused, is asked once more to answer (agy_go_on); silent still, the turn
 // failed, and says why.
-fn run_turn(sh: &Arc<Shared>, key: String, exe: &Path, args: Vec<String>, stdin: String) -> Result<(), String> {
+fn run_turn(sh: &Arc<impl Host>, key: String, exe: &Path, args: Vec<String>, stdin: String) -> Result<(), String> {
     let mut command = command(exe, &args);
-    command.current_dir(home(sh)).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command.current_dir(home(sh.as_ref())).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     hidden(&mut command);
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     {
-        let mut r = sh.mail.lock().unwrap();
+        let mut r = sh.mail().runner.lock().unwrap();
         if r.talks.job.is_none() {
             r.talks.job = Job::new();
         }
@@ -1194,7 +1193,7 @@ fn run_turn(sh: &Arc<Shared>, key: String, exe: &Path, args: Vec<String>, stdin:
         let mut plain = String::new();
         if let Some(out) = out {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
-                let heard = sh.mail.lock().unwrap().talks.talks.get_mut(&key).map(|talk| hear(talk, &line));
+                let heard = sh.mail().runner.lock().unwrap().talks.talks.get_mut(&key).map(|talk| hear(talk, &line));
                 if heard == Some(false) && !line.trim().is_empty() {
                     plain = line.trim().to_string();
                 }
@@ -1208,7 +1207,7 @@ fn run_turn(sh: &Arc<Shared>, key: String, exe: &Path, args: Vec<String>, stdin:
         let lang = sh.lang();
         // Antigravity silent after a refused tool: once more, the same conversation.
         let again = {
-            let mut r = sh.mail.lock().unwrap();
+            let mut r = sh.mail().runner.lock().unwrap();
             r.talks.talks.get_mut(&key).filter(|t| t.agent == Agent::Agy && t.error.is_empty() && !t.session.is_empty() && !timed_out.load(Ordering::SeqCst) && t.heard.wants_again()).map(|t| {
                 t.heard = Heard { again: true, ..Heard::default() };
                 t.streamed = false;
@@ -1217,13 +1216,13 @@ fn run_turn(sh: &Arc<Shared>, key: String, exe: &Path, args: Vec<String>, stdin:
         };
         if let Some(session) = again {
             sh.log(&format!("mail: agy talk on {key}: a tool refused and no answer, asked once more"));
-            let args = args_for(&sh, Agent::Agy, &session, false);
+            let args = args_for(sh.as_ref(), Agent::Agy, &session, false);
             if run_turn(&sh, key.clone(), &exe, args, agy_says(agy_go_on(lang == "zh"))).is_ok() {
                 return;
             }
         }
         let told = {
-            let mut r = sh.mail.lock().unwrap();
+            let mut r = sh.mail().runner.lock().unwrap();
             r.talks.talks.get_mut(&key).map(|talk| {
                 if !ok && talk.error.is_empty() {
                     let last = complained.lines().rev().map(str::trim).find(|l| !l.is_empty()).map(cut);
@@ -1255,32 +1254,32 @@ fn run_turn(sh: &Arc<Shared>, key: String, exe: &Path, args: Vec<String>, stdin:
 }
 
 // The talk of a letter: going now, else kept beside it.
-fn talk_of(sh: &Shared, key: &str) -> Option<Talk> {
-    let now = sh.mail.lock().unwrap().talks.talks.get(key).cloned();
+fn talk_of(sh: &impl Host, key: &str) -> Option<Talk> {
+    let now = sh.mail().runner.lock().unwrap().talks.talks.get(key).cloned();
     now.or_else(|| folder_of(sh, key).and_then(|dir| Talk::load(&dir)))
 }
 
 // The talk of a letter for the page (or null).
-pub fn talk_view(sh: &Shared, key: &str) -> Value {
+pub fn talk_view(sh: &impl Host, key: &str) -> Value {
     talk_of(sh, key).map_or(Value::Null, |t| t.json(key))
 }
 
 // The talks this time, by key, for the page.
-pub fn talks(sh: &Shared) -> serde_json::Map<String, Value> {
-    let r = sh.mail.lock().unwrap();
+pub fn talks(sh: &impl Host) -> serde_json::Map<String, Value> {
+    let r = sh.mail().runner.lock().unwrap();
     r.talks.talks.iter().map(|(key, talk)| (key.clone(), talk.json(key))).collect()
 }
 
 // A turn under way on a talk: kept as it is, put where the page sees it, and
 // run; failed at once when it could not start.
-fn go(sh: &Arc<Shared>, key: &str, mut talk: Talk, exe: &Path, args: Vec<String>, stdin: String) -> Result<(), String> {
+fn go(sh: &Arc<impl Host>, key: &str, mut talk: Talk, exe: &Path, args: Vec<String>, stdin: String) -> Result<(), String> {
     talk.state = "running";
     talk.error.clear();
     talk.save();
-    sh.mail.lock().unwrap().talks.talks.insert(key.to_string(), talk);
+    sh.mail().runner.lock().unwrap().talks.talks.insert(key.to_string(), talk);
     sh.push_settings();
     run_turn(sh, key.to_string(), exe, args, stdin).inspect_err(|e| {
-        if let Some(talk) = sh.mail.lock().unwrap().talks.talks.get_mut(key) {
+        if let Some(talk) = sh.mail().runner.lock().unwrap().talks.talks.get_mut(key) {
             talk.state = "failed";
             talk.error = cut(e);
             talk.save();
@@ -1290,7 +1289,7 @@ fn go(sh: &Arc<Shared>, key: &str, mut talk: Talk, exe: &Path, args: Vec<String>
 }
 
 // What a turn runs with, as set for that agent now.
-fn args_for(sh: &Shared, agent: Agent, session: &str, first: bool) -> Vec<String> {
+fn args_for(sh: &impl Host, agent: Agent, session: &str, first: bool) -> Vec<String> {
     let conf = conf_of(&sh.config().mail_agent_conf, agent);
     let restricted = agent == Agent::Claude && conf.access == Access::Read;
     let hooks = if restricted { hooks_file(sh) } else { PathBuf::new() };
@@ -1305,22 +1304,20 @@ fn fail(kind: &str, text: &str) -> Value {
 // A letter handed to an agent: a "talk" about it begun (the default; one
 // before on that letter is begun again), or a session "open" in a
 // terminal. The letter is read without being marked read.
-#[tauri::command]
-pub async fn mail_hand(app: AppHandle, id: String, uid: u32, agent: String, how: String, folder: Option<String>) -> Value {
-    let sh = shared(&app);
-    let Some(account) = account(&sh, &id) else { return fail("gone", "") };
+pub async fn mail_hand(sh: std::sync::Arc<impl Host>, id: String, uid: u32, agent: String, how: String, folder: Option<String>) -> Value {
+    let Some(account) = account(sh.as_ref(), &id) else { return fail("gone", "") };
     let Some(agent) = Agent::parse(&agent) else { return fail("agent", "") };
     let Some(exe) = find(agent.id()) else { return fail("noAgent", agent.name()) };
     let mailbox = Folder::parse(folder.as_deref().unwrap_or(""));
     let (sh2, a) = (sh.clone(), account.clone());
-    let got = tauri::async_runtime::spawn_blocking(move || raw_letter(&sh2, &a, mailbox, uid)).await;
+    let got = tokio::task::spawn_blocking(move || raw_letter(sh2.as_ref(), &a, mailbox, uid)).await;
     let raw = match got {
         Ok(Ok(Some(raw))) => raw,
         Ok(Ok(None)) => return fail("noLetter", ""),
         Ok(Err(f)) => return json!({ "ok": false, "error": f.json() }),
         Err(e) => return fail("other", &e.to_string()),
     };
-    let folder = match keep(&sh, &account, uid, &raw) {
+    let folder = match keep(sh.as_ref(), &account, uid, &raw) {
         Ok(f) => f,
         Err(e) => return fail("save", &e),
     };
@@ -1332,21 +1329,21 @@ pub async fn mail_hand(app: AppHandle, id: String, uid: u32, agent: String, how:
     if how == "open" {
         let conf = conf_of(&sh.config().mail_agent_conf, agent);
         let restricted = agent == Agent::Claude && conf.access == Access::Read;
-        let hooks = if restricted { hooks_file(&sh) } else { PathBuf::new() };
+        let hooks = if restricted { hooks_file(sh.as_ref()) } else { PathBuf::new() };
         let own = if restricted { claude_own() } else { Default::default() };
         let args = session_args(agent, &conf, &hooks, own);
-        return match open_session(&exe, &home(&sh), &args, &prompt(&folder, &subject, false, zh)) {
+        return match open_session(&exe, &home(sh.as_ref()), &args, &prompt(&folder, &subject, false, zh)) {
             Ok(()) => json!({ "ok": true, "folder": folder, "key": key }),
             Err(e) => fail("start", &e.to_string()),
         };
     }
-    if sh.mail.lock().unwrap().talks.talks.get(&key).is_some_and(|t| t.state == "running") {
+    if sh.mail().runner.lock().unwrap().talks.talks.get(&key).is_some_and(|t| t.state == "running") {
         return fail("busy", "");
     }
-    let dir = home(&sh).join(&folder);
+    let dir = home(sh.as_ref()).join(&folder);
     let session = if agent == Agent::Claude { new_session_id() } else { String::new() };
     let talk = Talk { agent, account: id.clone(), mailbox: mailbox.name(), uid, subject: subject.clone(), folder: dir.clone(), session: session.clone(), turns: vec![Turn { who: "start".into(), text: String::new() }], state: "running", error: String::new(), streamed: false, heard: Heard::default() };
-    let mut args = args_for(&sh, agent, &session, true);
+    let mut args = args_for(sh.as_ref(), agent, &session, true);
     let letter: String = with_text_attachments(&dir).chars().take(MOST_STDIN).collect();
     // Antigravity takes no prompt beside its stream-json input: both in one message.
     let stdin = if agent == Agent::Agy {
@@ -1362,14 +1359,12 @@ pub async fn mail_hand(app: AppHandle, id: String, uid: u32, agent: String, how:
 }
 
 // One more thing asked in a letter's talk: on stdin, in the same session.
-#[tauri::command]
-pub async fn mail_say(app: AppHandle, key: String, text: String) -> Value {
-    let sh = shared(&app);
+pub async fn mail_say(sh: std::sync::Arc<impl Host>, key: String, text: String) -> Value {
     let text: String = text.trim().chars().take(MOST_SAY).collect();
     if text.is_empty() {
         return fail("empty", "");
     }
-    let Some(mut talk) = talk_of(&sh, &key) else { return fail("noTalk", "") };
+    let Some(mut talk) = talk_of(sh.as_ref(), &key) else { return fail("noTalk", "") };
     if talk.state == "running" {
         return fail("busy", "");
     }
@@ -1377,7 +1372,7 @@ pub async fn mail_say(app: AppHandle, key: String, text: String) -> Value {
         return fail("noSession", "");
     }
     let Some(exe) = find(talk.agent.id()) else { return fail("noAgent", talk.agent.name()) };
-    let mut args = args_for(&sh, talk.agent, &talk.session, false);
+    let mut args = args_for(sh.as_ref(), talk.agent, &talk.session, false);
     if talk.agent == Agent::Codex {
         args.push("-".into());
     }

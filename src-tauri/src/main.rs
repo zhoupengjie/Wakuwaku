@@ -80,6 +80,7 @@ use waku_foundation::lock;
 mod main_wait;
 mod logon;
 mod loops;
+#[cfg(feature = "mail")]
 mod mail;
 mod market;
 mod notch;
@@ -94,7 +95,6 @@ use waku_platform::power;
 use waku_platform::pri;
 use waku_network::proxy;
 mod screen;
-use waku_platform::scripts;
 use waku_monitor::sensors;
 mod server;
 mod settings;
@@ -358,20 +358,35 @@ fn main() {
             settings::settings_lhm,
             settings::settings_crash,
             settings::settings_net_test,
+            #[cfg(feature = "mail")]
             mail::mail_discover,
+            #[cfg(feature = "mail")]
             mail::mail_probe,
+            #[cfg(feature = "mail")]
             mail::mail_save,
+            #[cfg(feature = "mail")]
             mail::mail_remove,
+            #[cfg(feature = "mail")]
             mail::mail_switch,
-            mail::letters::mail_letters,
-            mail::letters::mail_letter,
-            mail::letters::mail_open_link,
-            mail::agent::mail_hand,
-            mail::agent::mail_say,
-            mail::letters::mail_flag,
-            mail::send::mail_send,
+            #[cfg(feature = "mail")]
+            mail::mail_letters,
+            #[cfg(feature = "mail")]
+            mail::mail_letter,
+            #[cfg(feature = "mail")]
+            mail::mail_open_link,
+            #[cfg(feature = "mail")]
+            mail::mail_hand,
+            #[cfg(feature = "mail")]
+            mail::mail_say,
+            #[cfg(feature = "mail")]
+            mail::mail_flag,
+            #[cfg(feature = "mail")]
+            mail::mail_send,
+            #[cfg(feature = "mail")]
             mail::mail_kick,
+            #[cfg(feature = "mail")]
             mail::mail_draft,
+            #[cfg(feature = "mail")]
             mail::mail_keep_draft,
             taskbar::taskbar_tray,
             taskbar::taskbar_open,
@@ -489,6 +504,7 @@ fn main() {
             server::serve(sh.clone(), listener);
             shortcuts::start(&sh);
             // The mail accounts that are on, watched from the start.
+            #[cfg(feature = "mail")]
             mail::sync(&sh);
             // The desktop's widgets (desk/).
             desk::sync(&sh);
@@ -578,7 +594,8 @@ fn main() {
                 // Her island out of Explorer's taskbar before it goes with her.
                 embed::stop();
                 island::release_bar(&sh);
-                mail::stop_all(&sh);
+                #[cfg(feature = "mail")]
+                mail::stop_all(sh.as_ref());
                 sh.log("quitting: done");
             }
         });

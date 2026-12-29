@@ -150,7 +150,7 @@ pub(super) fn create(sh: &Arc<Shared>) {
     let sh = sh.clone();
     std::thread::spawn(move || {
         crate::main_wait::check("building a window");
-        let built = WebviewWindowBuilder::new(&sh.app, "island", WebviewUrl::App("pet/index.html?role=island".into()))
+        let built = WebviewWindowBuilder::new(&sh.app, "island", WebviewUrl::App(crate::webview::page("island")))
             .title("wakuwaku island")
             .inner_size(size.0 as f64 / sf, size.1 as f64 / sf)
             .additional_browser_args(crate::webview::browser_args(&sh))

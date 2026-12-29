@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::{bars, desk, fullscreen, hw, island, lhm, mail, now_ms, pet, plugins, power, screen, settings, spawn_named, Shared};
+#[cfg(feature = "mail")]
+use crate::mail;
+use crate::{bars, desk, fullscreen, hw, island, lhm, now_ms, pet, plugins, power, screen, settings, spawn_named, Shared};
 use crate::agents::tokens;
 pub(crate) use waku_monitor::wake::wake_monitor;
 
@@ -210,7 +212,11 @@ pub fn ticker(sh: &Arc<Shared>) {
                     ticker.log(&format!("{apps} app ask(s) let go: their time is up"));
                 }
                 // A code come by mail, its minute up (or its "Copied" read).
-                if mail::codes::expire(now) || apps > 0 || !gone.is_empty() {
+                #[cfg(feature = "mail")]
+                let codes_changed = mail::codes::expire(now);
+                #[cfg(not(feature = "mail"))]
+                let codes_changed = false;
+                if codes_changed || apps > 0 || !gone.is_empty() {
                     ticker.push_asks();
                 }
             }

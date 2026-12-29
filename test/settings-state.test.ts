@@ -115,3 +115,10 @@ test('next never changes the state it is given, and stateOf takes it alone', () 
   run(all, s)
   assert.deepEqual(S.stateOf({ ...S.initial(), tab: 'mail', snap: {} } as SettingsState), { ...S.initial(), tab: 'mail' })
 })
+
+test('the mail tab follows the bundled commands and defaults to on', () => {
+  const base = ['now', 'agents', 'look', 'widgets']
+  assert.deepEqual(S.tabsFor('?role=island&mail=0'), base)
+  assert.deepEqual(S.tabsFor('?role=island'), [...base, 'mail'])
+  assert.deepEqual(S.tabsFor(''), [...base, 'mail'])
+})

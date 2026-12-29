@@ -282,7 +282,7 @@ pub fn create(sh: &Shared) -> tauri::Result<()> {
     };
 
     crate::main_wait::check("building a window");
-    let win = WebviewWindowBuilder::new(&sh.app, "pet", WebviewUrl::App("pet/index.html?role=pet".into()))
+    let win = WebviewWindowBuilder::new(&sh.app, "pet", WebviewUrl::App(crate::webview::page("pet")))
         .title("wakuwaku")
         .inner_size(size.0 as f64 / sf, size.1 as f64 / sf)
         .additional_browser_args(crate::webview::browser_args(sh))

@@ -67,3 +67,10 @@ pub fn webview_memory(window: &tauri::WebviewWindow, low: bool) {
 
 #[cfg(not(windows))]
 pub fn webview_memory(_window: &tauri::WebviewWindow, _low: bool) {}
+
+// Tell the bundled pages which optional commands exist before they ask
+// for a draft or build their settings tabs. Keep the default URL unchanged.
+pub fn page(role: &str) -> std::path::PathBuf {
+    let mail = if cfg!(feature = "mail") { "" } else { "&mail=0" };
+    format!("pet/index.html?role={role}{mail}").into()
+}

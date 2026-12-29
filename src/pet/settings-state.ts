@@ -13,7 +13,13 @@
 // pets, or connecting), the page they are part of opens, scrolled to them
 // (PART_OF, settings.ts showPart); connecting while the welcome shows is
 // the welcome, at General's top.
-export const TABS = ['now', 'agents', 'look', 'widgets', 'mail']
+export function tabsFor(search: string) {
+  const tabs = ['now', 'agents', 'look', 'widgets']
+  if (new URLSearchParams(search).get('mail') !== '0') tabs.push('mail')
+  return tabs
+}
+
+export const TABS = tabsFor(globalThis.location?.search ?? '')
 export const PART_OF: Record<string, string> = { pets: 'look', place: 'look', paper: 'look', shortcuts: 'now', alerts: 'now', connect: 'agents', update: 'now', net: 'now', crash: 'now' }
 
 // A part of the Plugins page in its place: a plugin's own page, a pack's

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::letters::{parse, text};
 use super::{Account, Server};
-use crate::Shared;
+use crate::Host;
 use crate::lock::Lock;
 
 // A flag changed here is the one shown until the server has had time to
@@ -452,13 +452,13 @@ pub struct Stores {
 }
 
 // Under the data folder, wherever that is (a test copy's own).
-fn dir_of(sh: &Shared, id: &str) -> PathBuf {
-    sh.dir.join("mail-store").join(id)
+fn dir_of(sh: &impl Host, id: &str) -> PathBuf {
+    sh.dir().join("mail-store").join(id)
 }
 
 // An account's store (its server's letters; another server's are gone).
-pub fn of(sh: &Shared, account: &Account) -> Arc<Lock<Store>> {
-    let mut r = sh.mail.lock().unwrap();
+pub fn of(sh: &impl Host, account: &Account) -> Arc<Lock<Store>> {
+    let mut r = sh.mail().runner.lock().unwrap();
     let key = server_key(&account.server);
     if let Some((k, s)) = r.stores.by_account.get(&account.id) {
         if *k == key {
@@ -471,8 +471,8 @@ pub fn of(sh: &Shared, account: &Account) -> Arc<Lock<Store>> {
 }
 
 // An account removed: its letters too.
-pub fn forget(sh: &Shared, id: &str) {
-    sh.mail.lock().unwrap().stores.by_account.remove(id);
+pub fn forget(sh: &impl Host, id: &str) {
+    sh.mail().runner.lock().unwrap().stores.by_account.remove(id);
     let _ = std::fs::remove_dir_all(dir_of(sh, id));
     bump();
 }
@@ -480,7 +480,7 @@ pub fn forget(sh: &Shared, id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mail::{imap::Flags, proxy::Via, Auth, Security};
+    use crate::{imap::Flags, proxy::Via, Auth, Security};
 
     fn server(user: &str) -> Server {
         Server { host: "imap.example.test".into(), port: 993, security: Security::Ssl, username: user.into(), auth: Auth::Auto, via: Via::Straight }

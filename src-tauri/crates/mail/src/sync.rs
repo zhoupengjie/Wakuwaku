@@ -36,7 +36,7 @@ use super::imap::{self, session, Fail, Session};
 use super::proxy;
 use super::store::{self, Entry, Folder, Offline, Store};
 use super::{password_of, show, Account, Watch, CONNECT, IDLE_FOR, POLL};
-use crate::{now_ms, Shared};
+use crate::{now_ms, Host};
 use crate::lock::Lock;
 
 // The header fields a letter is kept by.
@@ -50,14 +50,14 @@ const FLAGS_EVERY: Duration = Duration::from_secs(120);
 // The newest unread letters its widget's card lists (the spec's six).
 const LISTED: usize = 6;
 
-pub fn run(sh: &Arc<Shared>, account: &Account, watch: &Watch) {
-    let st = store::of(sh, account);
+pub fn run(sh: &Arc<impl Host>, account: &Account, watch: &Watch) {
+    let st = store::of(sh.as_ref(), account);
     // The newest unread letter seen: one newer is new mail.
     let mut newest_seen: Option<u32> = None;
     // The new letters read for a code (codes.rs), each once whatever the
     // connection does.
     let mut looked: HashSet<u32> = HashSet::new();
-    tell(sh, account, watch, &st, "connecting", &mut None);
+    tell(sh.as_ref(), account, watch, &st, "connecting", &mut None);
     let mut failures = 0u32;
     while !watch.stopped() {
         // Letters that would not come down (the server said no): not asked again this time.
@@ -72,39 +72,39 @@ pub fn run(sh: &Arc<Shared>, account: &Account, watch: &Watch) {
                 if watch.stopped() {
                     return Ok(());
                 }
-                sync_folder(sh, &mut conn, &st, Folder::Inbox, Mailbox::Inbox)?;
+                sync_folder(sh.as_ref(), &mut conn, &st, Folder::Inbox, Mailbox::Inbox)?;
                 let kicked = watch.kick.swap(false, Ordering::SeqCst);
                 if kicked || sent_at.is_none_or(|t| t.elapsed() >= SENT_EVERY) {
-                    sync_sent(sh, &mut conn, &st)?;
+                    sync_sent(sh.as_ref(), &mut conn, &st)?;
                     sent_at = Some(Instant::now());
                 }
                 // Letters come down ahead and no longer to be kept (older
                 // now, or kept for less): let go.
-                let wants = offline(sh);
+                let wants = offline(sh.as_ref());
                 let gone = st.lock().unwrap().prune(wants, now());
                 if gone > 0 {
                     sh.log(&format!("mail {}: {gone} letters no longer kept offline", account.id));
                 }
                 save(&st);
                 super::codes::look(sh, &mut conn, &st, account, newest_seen, &mut looked);
-                tell(sh, account, watch, &st, "ok", &mut newest_seen);
+                tell(sh.as_ref(), account, watch, &st, "ok", &mut newest_seen);
                 // Whole letters, a while at a time; new mail between, and
                 // now and then the inbox's flags.
                 let mut flags_at = Instant::now();
                 while !watch.stopped() && !watch.kick.load(Ordering::SeqCst) {
-                    let left = download(sh, &mut conn, &st, watch, &mut skip)?;
+                    let left = download(sh.as_ref(), &mut conn, &st, watch, &mut skip)?;
                     save(&st);
                     let came = if flags_at.elapsed() >= FLAGS_EVERY {
                         flags_at = Instant::now();
-                        sync_folder(sh, &mut conn, &st, Folder::Inbox, Mailbox::Inbox)?;
+                        sync_folder(sh.as_ref(), &mut conn, &st, Folder::Inbox, Mailbox::Inbox)?;
                         true
                     } else {
-                        look_new(sh, &mut conn, &st)?
+                        look_new(sh.as_ref(), &mut conn, &st)?
                     };
                     if came {
                         super::codes::look(sh, &mut conn, &st, account, newest_seen, &mut looked);
                     }
-                    tell(sh, account, watch, &st, "ok", &mut newest_seen);
+                    tell(sh.as_ref(), account, watch, &st, "ok", &mut newest_seen);
                     if left == 0 && !came {
                         break;
                     }
@@ -138,7 +138,7 @@ pub fn run(sh: &Arc<Shared>, account: &Account, watch: &Watch) {
         watch.set(json!({ "state": "error", "error": fail.json() }));
         sh.push_settings();
         if failures >= 2 {
-            show(sh, account, None, &[], false);
+            show(sh.as_ref(), account, None, &[], false);
         }
         // A password said no: not again soon, or the account may be locked.
         let wait = if matches!(fail, Fail::Login(_)) { 300 } else { [15, 30, 60, 120, 300][(failures as usize - 1).min(4)] };
@@ -167,7 +167,7 @@ fn rest_or_new_way(account: &Account, watch: &Watch, wait: Duration) {
 }
 
 // How much is kept whole ahead (the setting mailOffline), and now (ms).
-fn offline(sh: &Shared) -> Offline {
+fn offline(sh: &impl Host) -> Offline {
     Offline::of(&sh.config().mail_offline)
 }
 
@@ -182,7 +182,7 @@ fn save(st: &Lock<Store>) {
 // The account's widget and its line in the settings, from the store: the
 // unread, the newest unread letter (new mail opens the island, once the
 // first sync is done: `newest_seen` known), how much is kept whole.
-fn tell(sh: &Shared, account: &Account, watch: &Watch, st: &Lock<Store>, state: &str, newest_seen: &mut Option<u32>) {
+fn tell(sh: &impl Host, account: &Account, watch: &Watch, st: &Lock<Store>, state: &str, newest_seen: &mut Option<u32>) {
     // The setting read before the store is taken: one lock at a time.
     let wants = offline(sh);
     let (unread, newest, letters, offline) = {
@@ -211,7 +211,7 @@ fn tell(sh: &Shared, account: &Account, watch: &Watch, st: &Lock<Store>, state: 
 }
 
 // A folder made as the server has it (see the top).
-fn sync_folder(sh: &Shared, conn: &mut Session, st: &Lock<Store>, folder: Folder, mailbox: Mailbox<'static>) -> Result<(), Fail> {
+fn sync_folder(sh: &impl Host, conn: &mut Session, st: &Lock<Store>, folder: Folder, mailbox: Mailbox<'static>) -> Result<(), Fail> {
     let name = imap::name_of(&mailbox);
     let opened = conn.folder(mailbox, false)?;
     {
@@ -230,7 +230,7 @@ fn sync_folder(sh: &Shared, conn: &mut Session, st: &Lock<Store>, folder: Folder
 }
 
 // Letters not kept yet, by their header fields, a hundred at a time.
-fn heads(sh: &Shared, conn: &mut Session, st: &Lock<Store>, folder: Folder, uids: &[u32]) -> Result<(), Fail> {
+fn heads(sh: &impl Host, conn: &mut Session, st: &Lock<Store>, folder: Folder, uids: &[u32]) -> Result<(), Fail> {
     for chunk in uids.chunks(HEADS_AT_ONCE) {
         let set = chunk.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
         let got = conn.heads(&set, true, &FIELDS)?;
@@ -247,7 +247,7 @@ fn heads(sh: &Shared, conn: &mut Session, st: &Lock<Store>, folder: Folder, uids
 
 // The Sent folder, found (SPECIAL-USE, else by its name) and made as the
 // server has it; none, and none is kept.
-fn sync_sent(sh: &Shared, conn: &mut Session, st: &Lock<Store>) -> Result<(), Fail> {
+fn sync_sent(sh: &impl Host, conn: &mut Session, st: &Lock<Store>) -> Result<(), Fail> {
     match conn.sent_box()? {
         Some(mailbox) => sync_folder(sh, conn, st, Folder::Sent, mailbox),
         None => {
@@ -263,7 +263,7 @@ fn sync_sent(sh: &Shared, conn: &mut Session, st: &Lock<Store>) -> Result<(), Fa
 
 // Letters kept whole, newest first, for a while (or until stopped or
 // kicked); how many are still to come.
-fn download(sh: &Shared, conn: &mut Session, st: &Lock<Store>, watch: &Watch, skip: &mut HashSet<(Folder, u32)>) -> Result<usize, Fail> {
+fn download(sh: &impl Host, conn: &mut Session, st: &Lock<Store>, watch: &Watch, skip: &mut HashSet<(Folder, u32)>) -> Result<usize, Fail> {
     let wants = offline(sh);
     let todo: Vec<(Folder, u32)> = st.lock().unwrap().missing(wants, now()).into_iter().filter(|x| !skip.contains(x)).collect();
     let started = Instant::now();
@@ -293,7 +293,7 @@ fn download(sh: &Shared, conn: &mut Session, st: &Lock<Store>, watch: &Watch, sk
 
 // New mail in the inbox since the newest kept (UID SEARCH UID n:*), by its
 // header fields; whether there was any.
-fn look_new(sh: &Shared, conn: &mut Session, st: &Lock<Store>) -> Result<bool, Fail> {
+fn look_new(sh: &impl Host, conn: &mut Session, st: &Lock<Store>) -> Result<bool, Fail> {
     conn.folder(Mailbox::Inbox, false)?;
     let newest = st.lock().unwrap().inbox.letters.keys().next_back().copied().unwrap_or(0);
     let mut new = conn.newer(newest)?;

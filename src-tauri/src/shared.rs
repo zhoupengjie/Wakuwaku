@@ -15,7 +15,9 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 #[cfg(windows)]
 use crate::frameless;
 use crate::lock::Lock;
-use crate::{backplate, bars, crash, data, desk, focus, fullscreen, i18n, island, logon, mail, notify, pet, plugins, power, screen, settings, shortcuts, taskbar, tray, wallpaper, widgets};
+#[cfg(feature = "mail")]
+use crate::mail;
+use crate::{backplate, bars, crash, data, desk, focus, fullscreen, i18n, island, logon, notify, pet, plugins, power, screen, settings, shortcuts, taskbar, tray, wallpaper, widgets};
 use crate::agents::{asks, connection, state};
 use waku_runtime::{PageEvent, Runtime, Snapshot};
 use crate::config;
@@ -42,7 +44,8 @@ pub struct Shared {
     // The plugins she runs for you (plugins.rs).
     pub plugins: Lock<plugins::Runner>,
     // The mail accounts being watched (mail.rs).
-    pub mail: Lock<mail::Runner>,
+    #[cfg(feature = "mail")]
+    pub mail: mail::Service,
     screens: Lock<screen::Screens>,
     // Out of sight: hidden from the tray, or another app is full screen.
     pub hidden: AtomicBool,
@@ -81,7 +84,8 @@ impl Shared {
             island: Lock::new("island", island::Island::default()),
             widgets: Lock::new("widgets", widgets::Widgets::default()),
             plugins: Lock::new("plugins", plugins::Runner::default()),
-            mail: Lock::new("mail", mail::Runner::default()),
+            #[cfg(feature = "mail")]
+            mail: mail::Service::default(),
             today: Lock::new("today", today),
             screens,
             hidden: AtomicBool::new(false),
@@ -430,16 +434,22 @@ impl Shared {
     // What the prompt panel shows: the agents' prompts, then the codes and
     // links come by mail (mail/codes.rs), which never stand before a prompt.
     pub fn asks_views(&self) -> Value {
-        let mut views = self.runtime.prompts.views();
-        if let Value::Array(list) = &mut views {
-            list.extend(mail::codes::views());
-        }
+        let views = self.runtime.prompts.views();
+        #[cfg(feature = "mail")]
+        let views = {
+            let mut views = views;
+            if let Value::Array(list) = &mut views {
+                list.extend(mail::codes::views());
+            }
+            views
+        };
         views
     }
 
     // The prompts waiting changed.
     pub fn push_asks(&self) {
         let (none, handed) = self.runtime.prompts.drain_handoffs();
+        #[cfg(feature = "mail")]
         let none = none && mail::codes::is_empty();
         let views = self.asks_views();
         // DeepSeek Harness's handed back to its own window: its session waits
@@ -719,7 +729,10 @@ impl Shared {
                 self.log(&format!("{apps} app ask(s) let go: out of sight"));
             }
             // A code come by mail is a minute's thing: gone, not kept for later.
+            #[cfg(feature = "mail")]
             let codes = mail::codes::clear();
+            #[cfg(not(feature = "mail"))]
+            let codes = 0;
             if n > 0 || apps > 0 || codes > 0 {
                 self.push_asks();
             }

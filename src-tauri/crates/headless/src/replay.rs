@@ -1,6 +1,6 @@
 // Agents' sessions replayed. Each fixture (test/fixtures/replay/<name>.json)
 // is a list of events as an agent sends them to /hook, run through what the
-// server does with one (server.rs read_event and event_for: agent-core's
+// server does with one (hook.rs read_event and event_for: agent-core's
 // AgentEvent) and into her sessions (state.rs), with now and then what time
 // does to them. Every step's AgentEvent, what it did to her, her sessions
 // after it, and agent-core's registry as the apps listening are told it
@@ -28,11 +28,11 @@ use serde_json::{json, Map, Value};
 
 use agent_core::registry::SessionRegistry;
 
-use crate::server::{event_for, read_event};
-use crate::agents::state::{Hold, Pet, IDLE_HIDE_MIN};
+use waku_agents::hook::{event_for, read_event};
+use waku_agents::state::{Hold, Pet, IDLE_HIDE_MIN};
 
 fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("test").join("fixtures")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join("test").join("fixtures")
 }
 
 fn folder() -> PathBuf {
@@ -51,17 +51,16 @@ fn placed(v: &Value, dir: &str) -> Value {
 
 // DeepSeek Harness's folder for a fixture: its sessions' logs where DSH keeps
 // them, their names in its projection cache.
-fn dsh_home(name: &str, dsh: &Value) -> PathBuf {
-    let home = std::env::temp_dir().join(format!("wakuwaku-replay-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&home);
+fn dsh_home(dsh: &Value) -> tempfile::TempDir {
+    let home = tempfile::Builder::new().prefix("wakuwaku-replay-").tempdir().unwrap();
     for log in dsh["logs"].as_array().into_iter().flatten() {
         let (cwd, session, file) = (log["cwd"].as_str().unwrap(), log["session"].as_str().unwrap(), log["file"].as_str().unwrap());
-        let dir = home.join("sessions").join(agent_core::dsh::project_key(cwd)).join(session);
+        let dir = home.path().join("sessions").join(agent_core::dsh::project_key(cwd)).join(session);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::copy(fixtures().join(file), dir.join("session.v4.jsonl.zstd")).unwrap();
     }
     for (session, title) in dsh["titles"].as_object().into_iter().flatten() {
-        let dir = home.join("storages").join("session_projcache").join("sessions");
+        let dir = home.path().join("storages").join("session_projcache").join("sessions");
         std::fs::create_dir_all(&dir).unwrap();
         let record = json!({ "version": 7, "record": { "rows": { "title": { "ver": 1, "seq": 1, "val": title } } } });
         std::fs::write(dir.join(format!("{session}.json")), record.to_string()).unwrap();
@@ -75,13 +74,13 @@ fn name_of(e: &Value) -> Value {
 }
 
 // A fixture run: what each step came to.
-fn run(name: &str) -> Value {
+pub fn run(name: &str) -> Value {
     let dir = folder();
     let text = std::fs::read_to_string(dir.join(format!("{name}.json"))).unwrap();
     let fixture: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{name}.json: {e}"));
     let fixture = placed(&fixture, &dir.to_string_lossy().replace('\\', "/"));
     let hold = fixture["hold"].as_u64().map_or(Hold::Seen, Hold::Secs);
-    let home = dsh_home(name, &fixture["dsh"]);
+    let home = dsh_home(&fixture["dsh"]);
     let mut pet = Pet::default();
     // The sessions as agent-core keeps them for the apps listening.
     let mut registry = SessionRegistry::default();
@@ -115,7 +114,7 @@ fn run(name: &str) -> Value {
                     }
                     let held = step["held"].as_bool() == Some(true);
                     // What it says the session is doing (agent-core), and what it does to hers.
-                    let read = event_for(agent, &mut event, held, at, &home);
+                    let read = event_for(agent, &mut event, held, at, home.path());
                     let outcome = read.as_ref().and_then(|ev| pet.apply(ev, None, at, hold));
                     if let Some(ev) = &read {
                         registry.apply(ev, at);
@@ -136,7 +135,6 @@ fn run(name: &str) -> Value {
         kept.insert("registry".into(), Value::Array(known));
         out.push(Value::Object(kept));
     }
-    let _ = std::fs::remove_dir_all(&home);
     Value::Array(out)
 }
 
@@ -144,13 +142,8 @@ fn pretty(v: Option<&Value>) -> String {
     v.map_or("(none)".into(), |v| serde_json::to_string_pretty(v).unwrap())
 }
 
-// The recorded sessions keep Windows paths (C:\…, Z:\…), absolute there and
-// but names on a Mac, so what they replay to differs off Windows.
-#[cfg_attr(not(windows), ignore = "the recordings keep Windows paths")]
-#[test]
-fn agents_sessions_replayed() {
-    let _asks = crate::agents::events::others::reasonix_asks_held();
-    let bless = std::env::var("REPLAY_BLESS").as_deref() == Ok("1");
+// Keep the command read-only. Only the golden test can update recordings.
+pub fn names() -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder())
         .unwrap()
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -158,7 +151,14 @@ fn agents_sessions_replayed() {
         .map(|f| f.trim_end_matches(".json").to_string())
         .collect();
     names.sort();
-    assert!(!names.is_empty(), "no fixtures in {}", folder().display());
+    names
+}
+
+pub fn verify(bless: bool) -> Result<usize, String> {
+    let names = names();
+    if names.is_empty() {
+        return Err(format!("no fixtures in {}", folder().display()));
+    }
     let mut failed = Vec::new();
     for name in &names {
         let got = run(name);
@@ -178,5 +178,15 @@ fn agents_sessions_replayed() {
             failed.push(format!("{name}: step {step} is not what it was\nwas: {}\nnow: {}", pretty(want.get(step)), pretty(got.get(step))));
         }
     }
-    assert!(failed.is_empty(), "{}", failed.join("\n\n"));
+    if !failed.is_empty() {
+        return Err(failed.join("\n\n"));
+    }
+    Ok(names.len())
+}
+
+#[cfg_attr(not(windows), ignore = "the recordings keep Windows paths")]
+#[test]
+fn agents_sessions_replayed() {
+    let bless = std::env::var("REPLAY_BLESS").as_deref() == Ok("1");
+    verify(bless).unwrap();
 }

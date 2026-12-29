@@ -21,9 +21,7 @@ const AGY_BLOCK: &str = "wakuwaku";
 const AGY_TIMEOUT: u64 = 10;
 pub const AGY_PROMPT_TIMEOUT: u64 = 300;
 
-pub fn gemini_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default()).join(".gemini")
-}
+pub use crate::data::gemini_dir;
 
 pub fn agy_hooks_file() -> PathBuf {
     gemini_dir().join("config").join("hooks.json")

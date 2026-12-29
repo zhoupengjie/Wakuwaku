@@ -4249,6 +4249,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-agents"
+version = "0.4.5"
+dependencies = [
+ "agent-core",
+ "ruzstd",
+ "serde_json",
+ "waku-foundation",
+ "waku-settings",
+]
+
+[[package]]
 name = "waku-assets"
 version = "0.4.5"
 dependencies = [
@@ -4264,6 +4275,16 @@ dependencies = [
 [[package]]
 name = "waku-foundation"
 version = "0.4.5"
+
+[[package]]
+name = "waku-headless"
+version = "0.4.5"
+dependencies = [
+ "agent-core",
+ "serde_json",
+ "tempfile",
+ "waku-agents",
+]
 
 [[package]]
 name = "waku-i18n"
@@ -4320,6 +4341,7 @@ dependencies = [
  "tiny_http",
  "tokio",
  "ureq",
+ "waku-agents",
  "waku-assets",
  "waku-foundation",
  "waku-i18n",

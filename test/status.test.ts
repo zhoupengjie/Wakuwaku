@@ -9,9 +9,9 @@ const NOW = 1_000_000
 const session = fields => ({ id: 'a', project: 'pet', mood: 'working', detail: '', since: NOW - 75_000, took: null, name: '', step: null, stepSince: null, todo: null, files: 0, reply: '', error: null, ...fields })
 
 test('every text the Rust side makes has words in both languages', () => {
-  const dir = path.join(import.meta.dirname, '..', 'src-tauri', 'src')
+  const dir = path.join(import.meta.dirname, '..', 'src-tauri')
   const used = new Set<string>()
-  for (const file of ['agents/events/mod.rs', 'agents/state.rs', 'widgets.rs', 'shared.rs']) {
+  for (const file of ['crates/agents/src/events/mod.rs', 'crates/agents/src/state.rs', 'src/widgets.rs', 'src/shared.rs']) {
     const text = fs.readFileSync(path.join(dir, file), 'utf8')
     for (const m of text.matchAll(/"((?:step|detail|say|error|widget)\.[A-Za-z_]+)"/g)) used.add(m[1])
     // error.{kind}, for each kind events.rs knows

@@ -27,7 +27,7 @@ use agent_core::event::{Todo, TodoItem};
 use agent_core::project::project_of;
 #[cfg(test)]
 use serde_json::Map;
-pub(crate) use agent_core::text::{base, clip};
+pub use agent_core::text::{base, clip};
 
 fn s<'a>(e: &'a Value, key: &str) -> &'a str {
     e.get(key).and_then(Value::as_str).unwrap_or("")

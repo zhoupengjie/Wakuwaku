@@ -76,22 +76,26 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     assets/               图片、宠物资源和压缩包
       src/fetch.rs        codex-pets.net：解析地址、下载宠物、图库
       src/zip.rs          读 zip、解压（LHM 下载、插件包共用；原来在 lhm_setup.rs）
+    agents/               八家 Agent 的状态、提示和统一的 Hook 解析
+      src/hook.rs         桌面服务和回放共用的 read_event 和 event_for
+      src/events/             mod.rs：AgentEvent（agent-core 读出来的：哪家、哪个会话、在做什么）用她的话怎么说：旁边那行字（detail_of）、步骤（step_for）、反应（reaction_of）、任务名、回复、出错原因；测试里的 message_of 把这些拼成一个值，给各家的测试看；每家各自的写法（Codex 和 OpenCode 的补丁、omp 的 intent、OpenCode 失败时报它自己的工具名）在 step_for 里
+                          agy.rs、dsh.rs：Antigravity、DeepSeek Harness 的日志行和它们的测试；others.rs（只在测试里）是其余几家（Codex、omp、OpenCode、Reasonix、ZCode）的事件她怎么说的测试；读事件本身在 agent-core 对应的模块里
+      src/state.rs            宠物怎么显示会话：会话本身在做什么用 agent-core 的 registry（Pet 里有一份），这里只记显示用的（Look）：心情（做完时改过文件就是「改好了」；看过、停留时间到了的结束算空闲）、旁边那行字、名字、进程链、隐藏；挑最需要你的那个显示
+      src/asks.rs             确认请求：交还 DeepSeek Harness 自己窗口后，那个会话改成等你去 DSH 里答（handed_event，一个 AgentEvent，也发给 /v1 的订阅者）；确认请求本身（显示什么、每个选择回给各家 hook 什么、什么时候算在别处答过、排队和超时）在 agent-core 的 asks.rs，拒绝时说的话由她传进去
+      src/app_asks.rs     其他应用的审批校验、排队、撤回、超时与去重
+    headless/             不启动 Tauri 的回放命令。用 cargo run -p waku-headless -- --list 列出记录，传入名字看逐步结果，Windows 上用 --verify 比对全部记录
+      src/replay.rs           重放测试：test/fixtures/replay 里每家 agent 的一串事件，走 /hook 的那段（hook.rs 的 read_event、event_for）进 state.rs，每一步的 AgentEvent、它对她的会话做了什么（outcome）、之后她的会话和显示的那个、单独一份 registry（/v1/sessions 看到的：没有「看过」）和存着的比
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             各部分共享的 Shared（设置、会话的心情、各窗口的状态、等着的确认、插件、邮件，各有一把锁）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
     main_wait.rs          要等主线程回复的调用都从这里过：Tauri 的窗口 getter（hwnd、outer_position、outer_size、scale_factor、显示器、光标），建窗口、建菜单、弹菜单之前也先 check；不在主线程上时先问 lock.rs 的 none_held
-    agents/               agent 这一侧（2026-11-14 起收在一个文件夹里；mod.rs 只是它们的清单）：她怎么连上每家、它们的事件怎么到她这里、她怎么说。它们基本自成一体（往外只用 tasks.rs 找窗口的应用），别的模块主要从 jump、connection、state 进来：
+    agents/               桌面进程接收 hook、管理接入、跳转与显示审批面板
       connection/         每家 agent 一个文件，装、移除、看状态：claude.rs（插件、settings.json 里的 hooks）、codex.rs（hooks.json、信任）、agy.rs（hooks.json）、opencode.rs（插件文件）、omp.rs（扩展）、zcode.rs（config.json）、dsh.rs（插件和补丁文件，插件有没有被加载；DSH 自己的 hook 桥）、reasonix.rs（全局 settings.json）；file.rs 是它们共用的读写和备份，versions.rs 是各 agent 文件里写着的版本，mod.rs 是它们共有的（连上没有、写失败的原因）
       hooks.rs            她的 exe 当 agent 的 hook 跑（--wakuwaku-ensure-running、--wakuwaku-codex-hook，Antigravity、ZCode、DeepSeek Harness、Reasonix 的）：从 stdin 读事件交给端口，确认的回答打印回去，她不在时随会话启动她
       dsh_bridge.rs       DeepSeek Harness 自己的 hook 桥：装、看状态、修（connection/dsh.rs 决定走插件还是走桥）
-      events/             mod.rs：AgentEvent（agent-core 读出来的：哪家、哪个会话、在做什么）用她的话怎么说：旁边那行字（detail_of）、步骤（step_for）、反应（reaction_of）、任务名、回复、出错原因；测试里的 message_of 把这些拼成一个值，给各家的测试看；每家各自的写法（Codex 和 OpenCode 的补丁、omp 的 intent、OpenCode 失败时报它自己的工具名）在 step_for 里
-                          agy.rs、dsh.rs：Antigravity、DeepSeek Harness 的日志行和它们的测试；others.rs（只在测试里）是其余几家（Codex、omp、OpenCode、Reasonix、ZCode）的事件她怎么说的测试；读事件本身在 agent-core 对应的模块里
-      state.rs            宠物怎么显示会话：会话本身在做什么用 agent-core 的 registry（Pet 里有一份），这里只记显示用的（Look）：心情（做完时改过文件就是「改好了」；看过、停留时间到了的结束算空闲）、旁边那行字、名字、进程链、隐藏；挑最需要你的那个显示
-      asks.rs             确认请求：交还 DeepSeek Harness 自己窗口后，那个会话改成等你去 DSH 里答（handed_event，一个 AgentEvent，也发给 /v1 的订阅者）；确认请求本身（显示什么、每个选择回给各家 hook 什么、什么时候算在别处答过、排队和超时）在 agent-core 的 asks.rs，拒绝时说的话由她传进去
       app_asks.rs         本机别的程序请用户批准（POST /ask）：挂着等面板上的批准或拒绝再回复，到期、撤回、看不见时回「没人回答」和原因；和验证码提醒一样接进确认面板（docs/WIDGETS.md）
       jump.rs             点会话就到它的窗口：会话的进程链、找窗口、叫到前面、桌面版的会话链接
       tokens.rs           今天的 token：读 Claude Code、Codex、Antigravity、omp、DeepSeek Harness 和 Reasonix 自己的会话记录
-      replay.rs           重放测试：test/fixtures/replay 里每家 agent 的一串事件，走 /hook 的那段（server.rs 的 read_event、event_for）进 state.rs，每一步的 AgentEvent、它对她的会话做了什么（outcome）、之后她的会话和显示的那个、单独一份 registry（/v1/sessions 看到的：没有「看过」）和存着的比
     commands/             页面能调的命令（main.rs 里注册）：pet.rs 是她的窗口和两个页面共用的（ready、悬停、拖动、走路、菜单、确认的回答、键盘），island.rs 是岛的（展开、编辑任务栏、座位、让开、垫板、把她放出来、和 Windows 任务栏的交接），mod.rs 是别的（跳到会话、插件按钮、/debug/eval 的回答）；设置、副屏的条、桌面小工具、邮件、任务栏、插件的命令在各自的模块里
     loops.rs              她隔一会儿看一次的线程：鼠标（pointer）、插件（widgets）、监控（monitor）、全屏（fullscreen）、每半秒的 ticker；鼠标和监控的线程可以提前叫醒（wake_pointer、wake_monitor）
     webview.rs            WebView2 的启动参数（browser_args：在她那块屏的显卡上渲染等）和它放文件的地方

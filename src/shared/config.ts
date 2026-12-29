@@ -1,6 +1,6 @@
 // Her settings as the pages hold them: config.json, as the snapshot gives it
 // (settings.rs) and a patch sets it. The keys the Rust side reads are
-// declared in src-tauri/src/config.rs, each with its kind and default, and
+// declared in src-tauri/crates/settings/src/config.rs, each with its kind and default, and
 // their lines here are written from there (its test the_pages_config_is_
 // written_from_here; test/config.test.ts looks too): the type its kind
 // reads (a switch is boolean), the words it may be set to where they are a
@@ -8,7 +8,7 @@
 // the keys the pages alone keep and set by other ways than a patch. Every key may be missing (a config from before it): optional.
 // Types alone: nothing of this is in the built page.
 export interface Config {
-  // --- Declared in config.rs (written from it: cargo test config, CONFIG_TS_BLESS=1) ---
+  // --- Declared in config.rs (written from it: cargo test -p waku-settings config, CONFIG_TS_BLESS=1) ---
   lang?: 'auto' | 'zh' | 'en'
   pet?: string
   scale?: number

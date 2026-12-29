@@ -72,23 +72,11 @@ pub enum Fail {
     ProxyServer(Hop),
 }
 
-// A hop through a proxy that failed: the proxy's address, why, and what the
-// page may suggest ("socks": SOCKS5; "http": HTTP; or nothing).
-#[derive(Debug, PartialEq)]
-pub struct Hop {
-    pub at: String,
-    pub why: String,
-    pub hint: &'static str,
-}
-
-impl Hop {
-    fn json(&self, kind: &str) -> Value {
-        json!({ "kind": kind, "text": self.why, "proxy": self.at, "hint": self.hint })
-    }
-}
+use waku_network::tunnel::Hop;
 
 impl Fail {
     pub fn json(&self) -> Value {
+        let proxy = |h: &Hop, kind: &str| json!({ "kind": kind, "text": h.why, "proxy": h.at, "hint": h.hint });
         let (kind, text) = match self {
             Fail::Connect(t) => ("connect", t.as_str()),
             Fail::Tls(t) => ("tls", t.as_str()),
@@ -99,10 +87,10 @@ impl Fail {
             Fail::Recipient(t) => ("recipient", t.as_str()),
             Fail::Refused(t) => ("refused", t.as_str()),
             Fail::Other(t) => ("other", t.as_str()),
-            Fail::ProxyDown(h) => return h.json("proxyDown"),
-            Fail::NotProxy(h) => return h.json("notProxy"),
-            Fail::ProxyRefused(h) => return h.json("proxyRefused"),
-            Fail::ProxyServer(h) => return h.json("proxyServer"),
+            Fail::ProxyDown(h) => return proxy(h, "proxyDown"),
+            Fail::NotProxy(h) => return proxy(h, "notProxy"),
+            Fail::ProxyRefused(h) => return proxy(h, "proxyRefused"),
+            Fail::ProxyServer(h) => return proxy(h, "proxyServer"),
         };
         match self {
             Fail::Login(t) => json!({ "kind": kind, "text": text, "why": login_why(t) }),

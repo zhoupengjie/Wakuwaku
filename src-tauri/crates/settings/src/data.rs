@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
-use crate::lock::Lock;
+use waku_foundation::lock::Lock;
 
 // The source tree she was built in (build.rs); none in a release asset,
 // which carries no path of the machine that built it.
@@ -279,9 +279,15 @@ impl PetInfo {
     }
 }
 
+pub fn codex_home() -> PathBuf {
+    std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default()).join(".codex"))
+}
+
 // The pets Codex has: only read, never written.
 pub fn codex_pets() -> PathBuf {
-    crate::agents::connection::codex_home().join("pets")
+    codex_home().join("pets")
 }
 
 // Downloaded pets: <her folder>/pets, then the project's pets/ (a build

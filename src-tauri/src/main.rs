@@ -57,13 +57,13 @@ mod backplate;
 mod bars;
 mod clock;
 mod commands;
-mod config;
+use waku_settings::{config, data};
 mod crash;
-mod data;
+
 mod desk;
 mod detach;
 mod embed;
-mod fetch;
+use waku_assets::{fetch, zip};
 mod focus;
 #[cfg(windows)]
 mod frameless;
@@ -92,7 +92,7 @@ mod plugins;
 mod pointer;
 mod power;
 mod pri;
-mod proxy;
+use waku_network::proxy;
 mod screen;
 mod scripts;
 mod sensors;
@@ -114,7 +114,7 @@ mod widgets;
 #[cfg(windows)]
 mod win32;
 mod winkeys;
-mod zip;
+
 
 use std::path::PathBuf;
 

@@ -48,6 +48,9 @@ authors = ["Pengjie Zhou"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+waku-assets = { path = "crates/assets" }
+waku-network = { path = "crates/network" }
+waku-settings = { path = "crates/settings" }
 waku-i18n = { path = "crates/i18n" }
 waku-foundation = { path = "crates/foundation" }
 # The agents' side of things, in a repository of their own
@@ -85,11 +88,6 @@ png.workspace = true
 base64.workspace = true
 # The SHA-256 of an update downloaded (updates.rs); already in the tree, under Tauri.
 sha2.workspace = true
-# LibreHardwareMonitor's zip unpacked (lhm_setup.rs): its entries inflated
-# and their CRC checked; both already in the tree and linked, under ureq
-# (its gzip).
-flate2.workspace = true
-crc32fast.workspace = true
 # Tauri's async runtime made with fewer threads (main.rs); already in the tree, under Tauri.
 tokio = { version = "1", features = ["rt-multi-thread"] }
 # DeepSeek Harness's session logs, Zstandard frames, read for today's tokens
@@ -98,6 +96,7 @@ tokio = { version = "1", features = ["rt-multi-thread"] }
 ruzstd.workspace = true
 
 [dev-dependencies]
+waku-assets = { path = "crates/assets", features = ["test-support"] }
 # A dependency is not built with cfg(test) when its caller is tested.
 waku-foundation = { path = "crates/foundation", features = ["strict-locks"] }
 # Her tests make a connection's split fail (server.rs); her builds never have it.

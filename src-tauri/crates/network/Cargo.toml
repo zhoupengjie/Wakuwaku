@@ -1,0 +1,14 @@
+[package]
+name = "waku-network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-foundation = { path = "../foundation" }
+serde_json.workspace = true
+ureq.workspace = true
+
+[target."cfg(windows)".dependencies]
+winreg.workspace = true

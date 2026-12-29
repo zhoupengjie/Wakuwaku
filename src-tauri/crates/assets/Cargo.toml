@@ -1,0 +1,18 @@
+[package]
+name = "waku-assets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-network = { path = "../network" }
+waku-settings = { path = "../settings" }
+serde_json.workspace = true
+ureq.workspace = true
+url.workspace = true
+flate2.workspace = true
+crc32fast.workspace = true
+
+[features]
+test-support = []

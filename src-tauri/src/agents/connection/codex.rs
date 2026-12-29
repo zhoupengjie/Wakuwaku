@@ -57,11 +57,7 @@ fn codex_hooks_for(with_async: bool) -> impl Iterator<Item = &'static CodexHook>
     CODEX_HOOKS.iter().filter(move |h| if with_async { !h.is_older } else { !h.is_async })
 }
 
-pub fn codex_home() -> PathBuf {
-    std::env::var_os("CODEX_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default()).join(".codex"))
-}
+pub use crate::data::codex_home;
 
 pub fn codex_hooks_file() -> PathBuf {
     codex_home().join("hooks.json")

@@ -178,7 +178,7 @@ pub fn extract(b: &[u8], dir: &Path) -> Result<usize, String> {
     Ok(written)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     // A zip as Windows' and .NET's makers write one: stored and deflated
     // entries, folders, a UTF-8 name (for the tests here, lhm_setup.rs's

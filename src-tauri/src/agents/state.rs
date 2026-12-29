@@ -34,7 +34,7 @@ pub type Chain = Vec<(u32, u64)>;
 
 // A session at rest, out of sight after this many minutes with nothing new
 // from it, unless set otherwise (idleHideMin; 0 never).
-pub const IDLE_HIDE_MIN: u64 = 30;
+pub use waku_settings::config::DEFAULT_IDLE_MINUTES as IDLE_HIDE_MIN;
 // How long a name goes into a notification.
 const WHOSE_MAX: usize = 30;
 

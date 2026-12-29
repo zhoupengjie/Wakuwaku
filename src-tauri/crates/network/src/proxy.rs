@@ -18,7 +18,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use ureq::config::ConfigBuilder;
 use ureq::typestate::AgentScope;
-use crate::lock::Lock;
+use waku_foundation::lock::Lock;
 
 // How a proxy is spoken to: HTTP's CONNECT, or SOCKS5.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -285,7 +285,7 @@ impl Way {
             .timeout_recv_response(Some(HEAD.min(timeout)));
         Some(match self {
             Way::Through(p) => tweak(config.proxy(Some(ureq::Proxy::new(p).ok()?))).build().new_agent(),
-            Way::Manual(p) => crate::mail::proxy::through(p, CONNECT.min(timeout), tweak(config)),
+            Way::Manual(p) => crate::tunnel::through(p, CONNECT.min(timeout), tweak(config)),
             Way::Straight => tweak(config.proxy(None)).build().new_agent(),
             Way::Default => tweak(config).build().new_agent(),
         })
@@ -317,13 +317,13 @@ impl Way {
             Way::Through(p) => built(tweak(config.proxy(Some(ureq::Proxy::new(p).ok()?)))),
             Way::Straight => built(tweak(config.proxy(None))),
             Way::Default => built(tweak(config)),
-            Way::Manual(p) => crate::mail::proxy::through(p, CONNECT.min(timeout), tweak(config)),
+            Way::Manual(p) => crate::tunnel::through(p, CONNECT.min(timeout), tweak(config)),
         })
     }
 }
 
 // A resolver that looks a name up once and keeps only the addresses that are
-// not this computer's nor the network's at home (addons::is_inside): ureq
+// not this computer's nor the network's at home (is_inside): ureq
 // then connects to one of exactly those, keeping the name for Host and SNI,
 // so there is no second lookup to point somewhere else.
 #[derive(Debug)]
@@ -334,7 +334,7 @@ impl ureq::unversioned::resolver::Resolver for Guard {
         let all = self.0.resolve(uri, config, timeout)?;
         let mut out = self.empty();
         for addr in &all {
-            if !crate::addons::is_inside(addr.ip()) {
+            if !is_inside(addr.ip()) {
                 out.push(*addr);
             }
         }
@@ -433,7 +433,7 @@ pub fn get_way(way: &Way, url: &str, seconds: u64, accept: Option<&str>, plain: 
     let mut hosts = vec![host_of(url).unwrap_or_default()];
     for _ in 0..=HOPS {
         let path = hosts.join(" → ");
-        let mut req = agent.get(&at).header("user-agent", &format!("wakuwaku/{}", crate::updates::current()));
+        let mut req = agent.get(&at).header("user-agent", &format!("wakuwaku/{}", env!("CARGO_PKG_VERSION")));
         if let Some(accept) = accept {
             req = req.header("accept", accept);
         }
@@ -488,7 +488,7 @@ pub fn test(via: &Via) -> Value {
     for way in web_ways_by(URL, via) {
         let started = std::time::Instant::now();
         let Some(agent) = way.agent_with(Duration::from_secs(10), |c| c.http_status_as_error(false).max_redirects(0)) else { continue };
-        match agent.get(URL).header("user-agent", &format!("wakuwaku/{}", crate::updates::current())).call() {
+        match agent.get(URL).header("user-agent", &format!("wakuwaku/{}", env!("CARGO_PKG_VERSION"))).call() {
             Ok(_) => return json!({ "ok": true, "via": way.proxy_at(), "ms": started.elapsed().as_millis() as u64 }),
             Err(e) => failed = json!({ "ok": false, "via": way.proxy_at(), "error": e.to_string() }),
         }
@@ -501,6 +501,42 @@ fn listening() -> Option<(u16, Kind)> {
     [(7890, Kind::Http), (7897, Kind::Http), (10809, Kind::Http), (10808, Kind::Socks5)].into_iter().find(|(port, _)| {
         std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], *port)), Duration::from_millis(300)).is_ok()
     })
+}
+
+// An address of this computer or of the network at home: loopback, private,
+// link-local, carrier-grade NAT, unspecified, multicast, broadcast; IPv6's
+// unique-local and link-local, and an IPv4 one reachable through IPv6 (a
+// mapped or compatible ::a.b.c.d, a 6to4 2002::/16 or a NAT64 64:ff9b::/96
+// address carrying one of those IPv4 addresses).
+pub fn is_inside(ip: std::net::IpAddr) -> bool {
+    use std::net::{IpAddr, Ipv4Addr};
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() || a == 0 || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => {
+            let seg = v6.segments();
+            let first = seg[0];
+            // An IPv4 address carried in this IPv6 one, if any: a mapped or
+            // compatible ::a.b.c.d (to_ipv4), a 6to4 2002:AABB:CCDD::, or the
+            // well-known NAT64 prefix 64:ff9b::/96.
+            let in_v4 = |a, b, c, d| Ipv4Addr::new(a, b, c, d);
+            let carried = if first == 0x2002 {
+                Some(in_v4((seg[1] >> 8) as u8, seg[1] as u8, (seg[2] >> 8) as u8, seg[2] as u8))
+            } else if first == 0x0064 && seg[1] == 0xff9b && seg[2..6].iter().all(|&s| s == 0) {
+                Some(in_v4((seg[6] >> 8) as u8, seg[6] as u8, (seg[7] >> 8) as u8, seg[7] as u8))
+            } else {
+                v6.to_ipv4()
+            };
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (first & 0xfe00) == 0xfc00
+                || (first & 0xffc0) == 0xfe80
+                || carried.is_some_and(|v4| is_inside(IpAddr::V4(v4)))
+        }
+    }
 }
 
 #[cfg(test)]

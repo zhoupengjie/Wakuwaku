@@ -34,41 +34,7 @@ pub fn host_allowed(rules: &[String], host: &str) -> bool {
     })
 }
 
-// An address of this computer or of the network at home: loopback, private,
-// link-local, carrier-grade NAT, unspecified, multicast, broadcast; IPv6's
-// unique-local and link-local, and an IPv4 one reachable through IPv6 (a
-// mapped or compatible ::a.b.c.d, a 6to4 2002::/16 or a NAT64 64:ff9b::/96
-// address carrying one of those IPv4 addresses).
-pub(crate) fn is_inside(ip: std::net::IpAddr) -> bool {
-    use std::net::{IpAddr, Ipv4Addr};
-    match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast() || a == 0 || (a == 100 && (64..128).contains(&b))
-        }
-        IpAddr::V6(v6) => {
-            let seg = v6.segments();
-            let first = seg[0];
-            // An IPv4 address carried in this IPv6 one, if any: a mapped or
-            // compatible ::a.b.c.d (to_ipv4), a 6to4 2002:AABB:CCDD::, or the
-            // well-known NAT64 prefix 64:ff9b::/96.
-            let in_v4 = |a, b, c, d| Ipv4Addr::new(a, b, c, d);
-            let carried = if first == 0x2002 {
-                Some(in_v4((seg[1] >> 8) as u8, seg[1] as u8, (seg[2] >> 8) as u8, seg[2] as u8))
-            } else if first == 0x0064 && seg[1] == 0xff9b && seg[2..6].iter().all(|&s| s == 0) {
-                Some(in_v4((seg[6] >> 8) as u8, seg[6] as u8, (seg[7] >> 8) as u8, seg[7] as u8))
-            } else {
-                v6.to_ipv4()
-            };
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (first & 0xfe00) == 0xfc00
-                || (first & 0xffc0) == 0xfe80
-                || carried.is_some_and(|v4| is_inside(IpAddr::V4(v4)))
-        }
-    }
-}
+pub(crate) use waku_network::proxy::is_inside;
 
 // Where a request goes: http or https, a name, port 80 or 443, its path.
 #[derive(Debug, PartialEq)]

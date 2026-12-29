@@ -4249,6 +4249,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-assets"
+version = "0.4.5"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "serde_json",
+ "ureq",
+ "url",
+ "waku-network",
+ "waku-settings",
+]
+
+[[package]]
 name = "waku-foundation"
 version = "0.4.5"
 
@@ -4260,6 +4273,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-network"
+version = "0.4.5"
+dependencies = [
+ "serde_json",
+ "ureq",
+ "waku-foundation",
+ "winreg",
+]
+
+[[package]]
+name = "waku-settings"
+version = "0.4.5"
+dependencies = [
+ "serde_json",
+ "waku-foundation",
+]
+
+[[package]]
 name = "wakuwaku"
 version = "0.4.5"
 dependencies = [
@@ -4268,8 +4299,6 @@ dependencies = [
  "base64 0.22.1",
  "block2",
  "core-foundation",
- "crc32fast",
- "flate2",
  "io-imap",
  "libc",
  "mail-builder",
@@ -4291,8 +4320,11 @@ dependencies = [
  "tiny_http",
  "tokio",
  "ureq",
+ "waku-assets",
  "waku-foundation",
  "waku-i18n",
+ "waku-network",
+ "waku-settings",
  "webview2-com",
  "windows",
  "windows-core",

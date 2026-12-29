@@ -17,6 +17,29 @@
 // here (tests::the_pages_config_is_written_from_here).
 use serde_json::{json, Map, Value};
 
+pub const DEFAULT_IDLE_MINUTES: u64 = 30;
+
+/// Checks that need a service (e.g. which pets exist), or its schema.
+/// A host must handle every case before it can accept a settings patch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostCheck {
+    Pet,
+    Shortcut,
+    WidgetIds,
+    Monitor,
+    Plugins,
+    DeskLayout,
+    IslandLooks,
+    MailAgent,
+    MailProxy,
+    MonitorSource,
+    NetProxy,
+    TaskbarLayout,
+    Capsule,
+    BoardSets,
+    WidgetSizes,
+}
+
 // A key, by its name in the file: for a patch's keys (Shared::change) and
 // the rare reader that needs the JSON itself (Config::raw).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,8 +64,7 @@ pub enum Check {
     // Whatever this passes: a layout, a list, a thing with parts.
     With(fn(&Value) -> bool),
     // One that has to ask her (the pets there are, the shortcuts taken):
-    // her, the key, the value.
-    Asking(fn(&crate::Shared, &str, &Value) -> bool),
+    Asking(HostCheck),
 }
 
 impl Check {
@@ -57,9 +79,9 @@ impl Check {
         })
     }
 
-    pub fn passes(&self, sh: &crate::Shared, key: &str, v: &Value) -> bool {
+    pub fn passes(&self, v: &Value, ask: impl FnOnce(HostCheck) -> bool) -> bool {
         match self {
-            Check::Asking(passes) => passes(sh, key, v),
+            Check::Asking(check) => ask(*check),
             _ => self.passes_alone(v).unwrap_or(false),
         }
     }
@@ -294,22 +316,22 @@ impl Default for Config {
 
 keys! {
     LANG lang: Text = "lang" => "auto" set OneOf(&["auto", "zh", "en"]),
-    PET pet: Raw = "pet" => "claude-chan" set Asking(crate::settings::is_pet),
-    SCALE scale: Num = "scale" => 0.55 set With(crate::settings::is_scale),
+    PET pet: Raw = "pet" => "claude-chan" set Asking(HostCheck::Pet),
+    SCALE scale: Num = "scale" => 0.55 set With(crate::validate::is_scale),
     // Her home: island or taskbar (the taskbar from the first start, on
     // Windows; elsewhere there is no taskbar of hers, only the island);
     // out, she is on the desktop.
-    DISPLAY display: Text = "display" => (if cfg!(windows) { "taskbar" } else { "island" }) set With(crate::settings::is_display),
+    DISPLAY display: Text = "display" => (if cfg!(windows) { "taskbar" } else { "island" }) set With(crate::validate::is_display),
     OUT out: Flag = "out" => false set Bool,
     // The compact island's width: narrow, normal or wide (island.ts WIDTHS).
     "islandWidth" => "normal" set OneOf(&["narrow", "normal", "wide"]),
     // Where it sits at the top of the screen: left, center or right
     // (anchor.ts, zhoupengjie/Wakuwaku#59); the top centre as ever.
-    ISLAND_POS island_pos: Text = "islandPos" => "center" set With(crate::settings::is_island_pos),
+    ISLAND_POS island_pos: Text = "islandPos" => "center" set With(crate::validate::is_island_pos),
     // Where it is: top (the top of the screen, as ever), or taskbar, in
     // Windows' own taskbar along whichever edge that is, which stays as
     // it is (island/ fit, zhoupengjie/Wakuwaku#105).
-    ISLAND_EDGE island_edge: Text = "islandEdge" => "top" set With(crate::settings::is_island_edge),
+    ISLAND_EDGE island_edge: Text = "islandEdge" => "top" set With(crate::validate::is_island_edge),
     // In the taskbar, her capsule inside it, taking one end of it
     // (embed.rs), unless turned off: laid over it then.
     ISLAND_EMBED island_embed: YesNo = "islandEmbed" => true set Bool,
@@ -324,7 +346,7 @@ keys! {
     TASKBAR_MATERIAL taskbar_material: Text = "taskbarMaterial" => "clear" set OneOf(&["mica", "black", "clear"]),
     // The display her home is on (zhoupengjie/Wakuwaku#104): a display's
     // key (screen.rs), or "" for Windows' main display, as ever.
-    HOME_DISPLAY home_display: Raw = "homeDisplay" => "" set With(crate::settings::is_home_display),
+    HOME_DISPLAY home_display: Raw = "homeDisplay" => "" set With(crate::validate::is_home_display),
     // Her taskbar on her display alone (no taskbar on the others)
     // or on all of them (bars.rs).
     TASKBAR_DISPLAYS taskbar_displays: Text = "taskbarDisplays" => "main" set OneOf(&["main", "all"]),
@@ -354,16 +376,16 @@ keys! {
     DETAILS details: On = "details" => true set Bool,
     // Widgets (plugins in the island): which are off, their order, how
     // often the island turns to the next, whether they may open it.
-    WIDGETS_OFF widgets_off: List = "widgetsOff" => ["monitor"] set With(crate::settings::is_widget_ids),
+    WIDGETS_OFF widgets_off: List = "widgetsOff" => ["monitor"] set Asking(HostCheck::WidgetIds),
     // The monitor's parts, and how often it reads (seconds, 1 to 10):
     // the CPU, memory and network's up and down by default, nothing more
     // (the user, 2026-10-16; Windows' own taskbar has the battery).
-    MONITOR monitor: Raw = "monitor" => { "cpu": true, "mem": true, "net": true, "battery": false, "every": 2, "pin": true } set With(crate::settings::is_monitor),
-    WIDGET_ORDER widget_order: List = "widgetOrder" => [] set With(crate::settings::is_widget_ids),
+    MONITOR monitor: Raw = "monitor" => { "cpu": true, "mem": true, "net": true, "battery": false, "every": 2, "pin": true } set Asking(HostCheck::Monitor),
+    WIDGET_ORDER widget_order: List = "widgetOrder" => [] set Asking(HostCheck::WidgetIds),
     "widgetSpin" => 8 set UIntOf(&[0, 5, 8, 15]),
     WIDGET_NUDGE widget_nudge: On = "widgetNudge" => true set Bool,
     // The plugins she runs (scripts.rs): { id: { on, <Param>: value } }.
-    PLUGINS plugins: Raw = "plugins" => {} set With(crate::plugins::is_ok),
+    PLUGINS plugins: Raw = "plugins" => {} set Asking(HostCheck::Plugins),
     // Mail accounts (mail.rs); their passwords are in the Credential Manager.
     MAIL mail: Raw = "mail" => [],
     // A code or a link to sign in with, come by mail, on the island (mail/codes.rs).
@@ -373,7 +395,7 @@ keys! {
     // Done, changed or failed: shown 8 s, or until seen ("seen"); 30 and
     // 120 the other quick choices, any whole seconds from 3 to 600 too
     // (settings.rs is_hold, #59).
-    HOLD hold: UInt = "hold" => 8; "number | 'seen'" set With(crate::settings::is_hold),
+    HOLD hold: UInt = "hold" => 8; "number | 'seen'" set With(crate::validate::is_hold),
     // At each, and whenever she has something to tell that needs no
     // answer (a hello, a plugin's nudge): round her closed island a ring
     // of colour, then a dot until seen (ring, the flow light: island.ts
@@ -383,8 +405,8 @@ keys! {
     "endCue" => "ring" set OneOf(&["open", "ring", "none"]),
     // A session at rest out of sight after this many minutes with nothing
     // new from it (15, 30, 60, 120; 0 never: state.rs is_shown).
-    IDLE_HIDE_MIN idle_hide_min: UInt = "idleHideMin" => (crate::agents::state::IDLE_HIDE_MIN) set UIntOf(&[0, 15, 30, 60, 120]),
-    NOTIFY notify: Raw = "notify" => { "waiting": false, "done": false, "error": false } set With(crate::settings::is_notify),
+    IDLE_HIDE_MIN idle_hide_min: UInt = "idleHideMin" => (DEFAULT_IDLE_MINUTES) set UIntOf(&[0, 15, 30, 60, 120]),
+    NOTIFY notify: Raw = "notify" => { "waiting": false, "done": false, "error": false } set With(crate::validate::is_notify),
     "sound" => false set Bool,
     PROMPT_WAIT_SEC prompt_wait_sec: UInt = "promptWaitSec" => 290 set UIntOf(&[30, 60, 120, 290]),
     // Approvals other programs on this computer ask for, on her prompt
@@ -395,9 +417,9 @@ keys! {
     ONBOARDED onboarded: Flag = "onboarded" => false set Bool,
     // Global shortcuts for prompt approval and island toggle (shortcuts.rs)
     SHORTCUTS_ENABLED shortcuts_enabled: Flag = "shortcutsEnabled" => false set Bool,
-    SHORTCUT_APPROVE shortcut_approve: Text = "shortcutApprove" => "Alt+Y" set Asking(crate::settings::is_shortcut),
-    SHORTCUT_DENY shortcut_deny: Text = "shortcutDeny" => "Alt+N" set Asking(crate::settings::is_shortcut),
-    SHORTCUT_ISLAND shortcut_island: Text = "shortcutIsland" => "Alt+W" set Asking(crate::settings::is_shortcut),
+    SHORTCUT_APPROVE shortcut_approve: Text = "shortcutApprove" => "Alt+Y" set Asking(HostCheck::Shortcut),
+    SHORTCUT_DENY shortcut_deny: Text = "shortcutDeny" => "Alt+N" set Asking(HostCheck::Shortcut),
+    SHORTCUT_ISLAND shortcut_island: Text = "shortcutIsland" => "Alt+W" set Asking(HostCheck::Shortcut),
     // Which defaults a config was written under (load: one from before
     // 2026-10-13 keeps the look it had).
     "lookDefaults" => 2,
@@ -406,20 +428,20 @@ keys! {
     CRASH_TOLD crash_told: Text = "crashTold",
     // Crash reports sent: "ask" (as she first is), "auto" or "off" (crash.rs).
     CRASH_REPORTS crash_reports: Text = "crashReports" set OneOf(&["auto", "off", "ask"]),
-    DESK_LAYOUT desk_layout: Raw = "deskLayout" set With(crate::settings::is_desk_layout),
+    DESK_LAYOUT desk_layout: Raw = "deskLayout" set Asking(HostCheck::DeskLayout),
     DSH_VIA dsh_via: Raw = "dshVia" set OneOf(&["plugin", "bridge"]),
-    ISLAND_LOOK island_look: Raw = "islandLook" set With(crate::settings::is_island_looks),
-    ISLAND_TOP_LOOK island_top_look: Raw = "islandTopLook" set With(crate::settings::is_island_looks),
-    MAIL_AGENT_CONF mail_agent_conf: Raw = "mailAgentConf" set With(crate::mail::agent::is_conf_ok),
+    ISLAND_LOOK island_look: Raw = "islandLook" set Asking(HostCheck::IslandLooks),
+    ISLAND_TOP_LOOK island_top_look: Raw = "islandTopLook" set Asking(HostCheck::IslandLooks),
+    MAIL_AGENT_CONF mail_agent_conf: Raw = "mailAgentConf" set Asking(HostCheck::MailAgent),
     MAIL_OFFLINE mail_offline: Raw = "mailOffline" set OneOf(&["90d", "year", "all", "opened"]),
-    MAIL_PROXY mail_proxy: Raw = "mailProxy" set With(crate::mail::proxy::is_page_way),
-    MONITOR_SOURCE monitor_source: Raw = "monitorSource" set With(crate::hw::is_source),
-    NET_PROXY net_proxy: Raw = "netProxy" set With(crate::settings::is_net_proxy),
+    MAIL_PROXY mail_proxy: Raw = "mailProxy" set Asking(HostCheck::MailProxy),
+    MONITOR_SOURCE monitor_source: Raw = "monitorSource" set Asking(HostCheck::MonitorSource),
+    NET_PROXY net_proxy: Raw = "netProxy" set Asking(HostCheck::NetProxy),
     PLUGIN_AUTO_UPDATE plugin_auto_update: On = "pluginAutoUpdate" set Bool,
     SETTINGS_PIN settings_pin: Flag = "settingsPin" set Bool,
     SETTINGS_TOP settings_top: Flag = "settingsTop" set Bool,
-    TASKBAR_LAYOUT taskbar_layout: Raw = "taskbarLayout" set With(crate::settings::is_taskbar_layout_or_none),
-    TASKBAR_ORDER taskbar_order: List = "taskbarOrder"; "any" set With(crate::settings::is_taskbar_order),
+    TASKBAR_LAYOUT taskbar_layout: Raw = "taskbarLayout" set Asking(HostCheck::TaskbarLayout),
+    TASKBAR_ORDER taskbar_order: List = "taskbarOrder"; "any" set With(crate::validate::is_taskbar_order),
     TASKBAR_PINNED taskbar_pinned: Raw = "taskbarPinned",
     TASKBAR_PINS_IMPORTED taskbar_pins_imported: Flag = "taskbarPinsImported",
     TRAY_PINNED tray_pinned: Raw = "trayPinned",
@@ -430,20 +452,20 @@ keys! {
     // Set by the pages and never read here: declared for what they may be
     // set to. Her capsule's members, their order and how each shows there
     // (capsule.ts).
-    "capsule" set With(crate::settings::is_capsule),
+    "capsule" set Asking(HostCheck::Capsule),
     // Boards kept as combos, to be put up again from the picker's 组合
     // (deskgrid.ts setsOf).
-    "boardSets" set With(crate::settings::is_board_sets),
+    "boardSets" set Asking(HostCheck::BoardSets),
     // Each widget's row in the open island, small or medium, by its id
     // (island.ts rowSize; addons/ drops a plugin's when it goes).
-    "widgetSize"; "Record<string, string>" set With(crate::settings::is_widget_sizes),
+    "widgetSize"; "Record<string, string>" set Asking(HostCheck::WidgetSizes),
     // The agent a letter is handed to (mail/agent.rs).
     "mailAgent" set OneOf(&["claude", "codex", "agy"]),
     // The Mail page in two panes (list, letter), or one.
     "mailPanes" set OneOf(&["one", "two"]),
     // The senders whose letters show their pictures from elsewhere
     // (settings-letter.ts): their addresses, in lower case.
-    "mailPictures"; "string[]" set With(crate::settings::is_addresses),
+    "mailPictures"; "string[]" set With(crate::validate::is_addresses),
 }
 
 #[cfg(test)]
@@ -545,7 +567,7 @@ mod tests {
             "endCue": "ring",
             // A session at rest out of sight after this many minutes with nothing
             // new from it (15, 30, 60, 120; 0 never: state.rs is_shown).
-            "idleHideMin": crate::agents::state::IDLE_HIDE_MIN,
+            "idleHideMin": DEFAULT_IDLE_MINUTES,
             "notify": { "waiting": false, "done": false, "error": false },
             "sound": false,
             "promptWaitSec": 290,
@@ -687,10 +709,10 @@ mod tests {
     // is declared, changed or dropped here, then look at git diff.
     #[test]
     fn the_pages_config_is_written_from_here() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/shared/config.ts");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/shared/config.ts");
         let text = std::fs::read_to_string(&path).unwrap();
         let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        let (from, to) = ("  // --- Declared in config.rs (written from it: cargo test config, CONFIG_TS_BLESS=1) ---", "  // --- The pages' own ---");
+        let (from, to) = ("  // --- Declared in config.rs (written from it: cargo test -p waku-settings config, CONFIG_TS_BLESS=1) ---", "  // --- The pages' own ---");
         let start = text.find(from).expect("the declared keys' heading") + from.len();
         let end = text.find(to).expect("the pages' own heading");
         let block: String = ts_lines().iter().map(|l| format!("{nl}{l}")).collect::<String>() + nl;
@@ -698,6 +720,6 @@ mod tests {
             std::fs::write(&path, format!("{}{block}{}", &text[..start], &text[end..])).unwrap();
             return;
         }
-        assert_eq!(&text[start..end], block, "src/shared/config.ts is not as config.rs declares: CONFIG_TS_BLESS=1 cargo test config");
+        assert_eq!(&text[start..end], block, "src/shared/config.ts is not as config.rs declares: CONFIG_TS_BLESS=1 cargo test -p waku-settings config");
     }
 }

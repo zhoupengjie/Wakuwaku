@@ -6,7 +6,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use tauri::Url;
+use url::Url;
+use waku_network::proxy;
+use waku_settings::data;
 
 pub const SITE: &str = "https://codex-pets.net";
 pub const DEFAULT_PET: &str = "claude-chan";
@@ -14,8 +16,8 @@ pub const DEFAULT_PET: &str = "claude-chan";
 // work of ZipZipPipe's character, as its pet.json says), carried in the exe:
 // written into her pets on the first run, nothing to download (codex-pets.net
 // slow or out of reach, in China above all). The gallery gets the others.
-const DEFAULT_SHEET: &[u8] = include_bytes!("../../pets/claude-chan/spritesheet.webp");
-const DEFAULT_JSON: &str = include_str!("../../pets/claude-chan/pet.json");
+const DEFAULT_SHEET: &[u8] = include_bytes!("../../../../pets/claude-chan/spritesheet.webp");
+const DEFAULT_JSON: &str = include_str!("../../../../pets/claude-chan/pet.json");
 
 // The default pet into <dir>/claude-chan/, whole (put_pet). Its pet.json
 // read back.
@@ -34,7 +36,7 @@ pub fn seed_default_pet(dir: &Path) -> std::io::Result<Value> {
 // first. Either way her pets are looked for anew (data.rs forget_pets).
 fn put_pet(dir: &Path, id: &str, sheet: &[u8], meta: &[u8]) -> std::io::Result<()> {
     let put = write_pet(dir, id, sheet, meta);
-    crate::data::forget_pets();
+    data::forget_pets();
     put
 }
 
@@ -71,7 +73,7 @@ fn err(code: &'static str, vars: Value) -> PetError {
     PetError { code, vars }
 }
 
-pub(crate) fn is_id(text: &str) -> bool {
+pub fn is_id(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && chars.all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
@@ -142,7 +144,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 // a way that does not get one, the next is tried, the last one's error kept.
 fn get(url: &str) -> Result<ureq::http::Response<ureq::Body>, ureq::Error> {
     let mut last = ureq::Error::ConnectionFailed;
-    for way in crate::proxy::web_ways(url) {
+    for way in proxy::web_ways(url) {
         let Some(agent) = way.agent(TIMEOUT) else { continue };
         match agent.get(url).header("user-agent", "wakuwaku").call() {
             Err(e @ ureq::Error::StatusCode(_)) => return Err(e),
@@ -309,19 +311,19 @@ mod tests {
         let data = std::env::temp_dir().join(format!("wakuwaku-whole-{}", std::process::id()));
         let _ = fs::remove_dir_all(&data);
         let dir = data.join("pets");
-        let mine = |data: &Path| crate::data::pets(data).into_iter().find(|p| p.id == DEFAULT_PET && p.sheet.starts_with(data));
+        let mine = |data: &Path| data::pets(data).into_iter().find(|p| p.id == DEFAULT_PET && p.sheet.starts_with(data));
         // One being put in (its sheet in .claude-chan.new) is no pet.
         let stage = dir.join(format!(".{DEFAULT_PET}.new"));
         fs::create_dir_all(&stage).unwrap();
         fs::write(stage.join("spritesheet.webp"), DEFAULT_SHEET).unwrap();
-        assert!(crate::data::pets(&data).iter().all(|p| !p.id.starts_with('.')) && mine(&data).is_none());
+        assert!(data::pets(&data).iter().all(|p| !p.id.starts_with('.')) && mine(&data).is_none());
         // Looked at while her folder had its sheet and no pet.json yet: kept
         // so, as her pets' folder's time does not move; put in by her, found
         // whole at once.
         let out = dir.join(DEFAULT_PET);
         fs::create_dir_all(&out).unwrap();
         fs::write(out.join("spritesheet.webp"), DEFAULT_SHEET).unwrap();
-        crate::data::forget_pets();
+        data::forget_pets();
         assert_eq!(mine(&data).unwrap().name, DEFAULT_PET);
         seed_default_pet(&dir).unwrap();
         let pet = mine(&data).unwrap();
@@ -364,9 +366,9 @@ mod tests {
             let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
             String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_string()
         });
-        crate::proxy::set_web(&json!({ "mode": "manual", "kind": "http", "address": format!("127.0.0.1:{port}") }));
+        proxy::set_web(&json!({ "mode": "manual", "kind": "http", "address": format!("127.0.0.1:{port}") }));
         let got = gallery(1, "new", "");
-        crate::proxy::set_web(&Value::Null);
+        proxy::set_web(&Value::Null);
         // Not asked (gone straight): let it go.
         let _ = std::net::TcpStream::connect(("127.0.0.1", port)).map(|mut s| s.write_all(b"nothing\r\n"));
         assert_eq!(asked.join().unwrap(), "CONNECT codex-pets.net:443 HTTP/1.1");

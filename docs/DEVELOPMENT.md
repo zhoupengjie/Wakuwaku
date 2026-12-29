@@ -59,13 +59,23 @@ src/                      页面的源码：TypeScript、HTML、CSS（见「页�
     aim.ts                从程序按钮往上去它的窗口列表：列表开着时在别的按钮上待多久才换成它的（按 Windows 自己的任务栏实测）、往列表去的路上划过的按钮不算（安全三角形）（主屏和副屏的任务栏共用）
     flow.ts               流光提醒：哪种事件怎么提醒（展开、流光、只留小点），光环的转法和明暗（时间和角度），连着来时怎么接，每种事件的颜色；不碰页面，测试直接调
     style.css, settings.css
-  shared/config.ts        页面拿到的设置（Config）：config.rs 声明的每个键（那一段由 config.rs 的测试写出，`CONFIG_TS_BLESS=1 cargo test config`；test/config.test.ts 也对照），加上只有页面用的几个；只有类型
+  shared/config.ts        页面拿到的设置（Config）：config.rs 声明的每个键（那一段由 config.rs 的测试写出，`CONFIG_TS_BLESS=1 cargo test -p waku-settings config`；test/config.test.ts 也对照），加上只有页面用的几个；只有类型
   shared/i18n.ts          中英文，唯一写词的地方：页面直接用；程序自己说的那些（托盘菜单、通知、对话框）由 src-tauri/crates/i18n/build.rs 在编译时读出来给 i18n，只取程序代码里点名的 key
 src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwaku
   crates/
     foundation/           线程、毫秒时钟和全局锁顺序，测试以 strict-locks 检查跨 crate 调用
       src/lock.rs         她所有的锁（Lock，读写锁是 RwLock）：Shared 的和各模块的静态锁都是，各有一个唯一的名字（测试从源码里查重）。用法和 Mutex 一样（lock().unwrap()），Condvar 在 Guard 上等（wait_while、wait_timeout_while）。调试版和测试里每个线程记着自己拿着哪几把，同一线程拿着一把又去拿另一把时，测试里直接 panic，调试版在日志里写一行 `lock: X taken at 文件:行 while Y is held (taken at 文件:行)`（同一对地方只写一次），不让她挂掉；发布版什么都不记。确实要嵌套的按等级（rank）只从低往高拿：OUTER（整件事外面的那把：装插件、改邮件账户、读市场、插件发卡片；不在主线程拿）、PLAIN（普通的，两把不同时拿）、LEAF（在别的锁里面拿、里面什么都不拿：日志）。none_held：等主线程之前一把（OUTER 以外）都不许拿着
     i18n/                 中英文词条和提取这些词条的 build.rs
+    settings/             设置、类型、数据目录和迁移
+      src/config.rs       她的设置（数据目录的 config.json）在 Rust 这边的每个键：常量、字段名、种类、默认值，各声明一次（keys! 宏）；由它生成设置的快照 Config：文件的整个对象（map），加上每个键按种类读出的字段。读设置是 `sh.config().dnd`、`sh.config().display.as_deref()`，拼错了编译不过；页面能把每个键设成什么（`set`，Check）也写在声明里；也由它写出 src/shared/config.ts 里声明的那些键
+      src/data.rs         数据目录、设置读写、已下载的宠物和 Codex 的宠物
+      src/validate.rs     不依赖桌面状态的校验规则
+    network/              代理和 HTTP、邮件共用的网络连接
+      src/proxy.rs        网络代理（通用页，netProxy）：她联网（更新、崩溃报告、LHM 下载、插件、市场、宠物图库）怎么走（web_ways）、自己跟跳转的 GET（get，更新和市场共用）、「测试」；Windows 的系统代理、手填的代理地址（邮件也用）
+      src/tunnel.rs       HTTP CONNECT、SOCKS5 隧道和 HTTP 客户端
+    assets/               图片、宠物资源和压缩包
+      src/fetch.rs        codex-pets.net：解析地址、下载宠物、图库
+      src/zip.rs          读 zip、解压（LHM 下载、插件包共用；原来在 lhm_setup.rs）
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             各部分共享的 Shared（设置、会话的心情、各窗口的状态、等着的确认、插件、邮件，各有一把锁）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
@@ -111,15 +121,12 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     clock.rs              任务栏时钟的悬停提示：完整日期（用户自己的日期格式）、Windows 设的附加时钟
     updates.rs            软件更新：看 GitHub 和 Gitee 的最新发布、在岛上提示、下载校验替换并重启
     crash.rs, crash/      崩溃报告：panic 钩子、未处理异常过滤器、守护进程看退出码、WebView2 进程挂掉；常开的尾日志、脱敏（redact.rs）、问一次、发到中转
-    proxy.rs              网络代理（通用页，netProxy）：她联网（更新、崩溃报告、LHM 下载、插件、市场、宠物图库）怎么走（web_ways）、自己跟跳转的 GET（get，更新和市场共用）、「测试」；Windows 的系统代理、手填的代理地址（邮件也用）
     wallpaper.rs          每块显示器的桌面壁纸：文件、摆法、底色（IDesktopWallpaper），给任务栏的云母用
-    config.rs             她的设置（数据目录的 config.json）在 Rust 这边的每个键：常量、字段名、种类、默认值，各声明一次（keys! 宏）；由它生成设置的快照 Config：文件的整个对象（map），加上每个键按种类读出的字段。读设置是 `sh.config().dnd`、`sh.config().display.as_deref()`，拼错了编译不过；页面能把每个键设成什么（`set`，Check）也写在声明里；也由它写出 src/shared/config.ts 里声明的那些键
     settings.rs           设置看到的快照、校验后的设置补丁（每个键的校验在 config.rs 的声明里，这里是其中有结构的那些校验函数）、设置的各个命令
     pointer.rs            两个窗口共用的点击穿透
     screen.rs             各个显示器的工作区、设备名（\\.\DISPLAY1）和标识（设置 homeDisplay 用它记她在哪块屏）
     logon.rs              开机自启：Run 的值和计划任务（任务栏和岛都有，Task Scheduler 的 COM）、这次登录是什么时候
     lhm.rs, lhm_setup.rs  监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务
-    fetch.rs              codex-pets.net：解析地址、下载宠物、图库
     fullscreen.rs         别的程序是否全屏（user32）
     power.rs              省电：后台线程一直、整个进程和 WebView2 的进程在静默时交给效率核（EcoQoS），静默时页面内存设为低；多久没碰键盘鼠标。有人在、没有程序全屏时反过来（brisk，shared.rs keep_brisk，每 30 秒补一次新开的 WebView2 进程）：她的进程和 WebView2 的进程 CPU 高于正常、GPU 调度类为高（D3DKMTSetProcessSchedulingPriorityClass，OBS 也这样；渲染进程不碰 GPU，会回 0xc000000d），CPU 不用「高」或「实时」，免得抢走正在干活的程序；画按钮的 tasks 线程和挪亚克力垫板的 plate 线程不再一直在效率核上（2026-11-08 用户：CPU 或 GPU 高负载时整个界面很容易卡死）
     gpu.rs                她那块屏由哪块显卡输出（D3DKMT），WebView2 就在那块上渲染
@@ -131,14 +138,12 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     addons/               第三方插件：从 .zip 装进 <数据目录>/plugins/<id>（校验、解压、原子换入）、注册表、manifest 校验、各插件在灵动岛页面的沙盒 iframe 里跑，用 wakuplugin:// 送文件。mod.rs 是常量和测试；manifest.rs 是 manifest 的读和校验，hosts.rs 是能访问哪些主机，registry.rs 是注册表和每个 id 的安装锁，running.rs 是岛的页面跑哪些，packages.rs 是包的检查、安装、卸载，storage.rs 是插件的存储，files.rs 是 wakuplugin:// 送文件，page.rs 是插件从岛的页面要她做的事
     market.rs             插件市场：读目录（GitHub / Gitee 的 release「market」）、从市场装（大小和 SHA-256 对得上才交给 addons/）、每天看一次更新
     packs.rs              资源包（宠物、壁纸）：装进 <数据目录>/pets/<id> 或 wallpapers/<id>（标上 pack.json，不碰你自己的同名宠物）、更新、卸载时退回默认宠物和留住桌面那一张
-    zip.rs                读 zip、解压（LHM 下载、插件包共用；原来在 lhm_setup.rs）
     win32.rs              不止一个模块调用的 Windows 函数（user32、kernel32、gdi32、ole32……）和它们用到的结构体（Hwnd、Handle、Rect、Point、Msg……），各声明一次，用的地方 `use crate::win32::{…}`。只有一个模块调用的留在那个模块里；第二个模块要用时搬过来（它的测试从源码里查：同一个函数不能在两个文件里声明）。examples/ 里用 `#[path]` 引源文件的例子也要带上它
     scripts.rs            写出 waku 给终端用；邮件的 agent 启动 PowerShell 脚本时用的引号和 job object
     mail.rs, mail/        邮件：找服务器（像 Thunderbird 那样）、IMAP（io-imap）、每个邮箱一个线程盯着收件箱、收件箱和读信、写信和发信（SMTP）、走代理、交给 Claude / Codex / Antigravity、密码存进凭据管理器
     notify.rs             系统通知（登记 AppUserModelId 后发 toast）
     tray.rs               托盘图标（随心情变脸）和菜单；任务栏上音量、网络、时钟的右键菜单（照 Windows 的）
     server.rs             127.0.0.1:47213 上的 HTTP 接口
-    data.rs               数据目录、设置读写、已下载的宠物和 Codex 的宠物
     detach.rs             她启动的进程：更新、重启、守护进程按普通方式启动；hook 拉起她、启动时自查要脱离启动者的作业，作业不放行时才以资源管理器为父进程
   icons/                  exe、窗口、托盘和通知的图标（npm 不需要：scripts/make-icons.js 用 ImageMagick 画）
   capabilities/           页面能用的 Tauri 权限：两个窗口都要列进去
@@ -981,7 +986,7 @@ zhoupengjie/Wakuwaku#44：exe 改名后 Run 还指着旧文件，开机什么也
 - **收起**：Esc、点 ✕、点面板头部，或窗口失去焦点（点岛外面：`WindowEvent::Focused(false)` → `island:blur`）。鼠标移开不收起。收起时页面发 `settings_closed`，Rust 让窗口变回不可获得焦点；如果前台还是岛（Esc、✕ 的情况），把焦点还给记下的窗口。
 - **只有宠物时**：打开设置会临时升起一颗岛（`Island.temp`，`payload.islandTemp` 让页面把自己当成"岛开着"），收起后等岛缩回（620ms）再藏起来。设置里切成灵动岛模式，岛就留下来。
 - **数据**：页面打开时取一次快照（`settings_get`），之后 Rust 在状态、确认请求、设置变化时推 `settings:changed`（每秒最多 4 次）。改动先在页面上显示，再发 `settings_set` 补丁，Rust 按白名单校验（每个键能设成什么写在 `config.rs` 的声明里，见下一条；`settings.rs` 的 `is_ok` 查它），大小、显示方式、出门通过窗口去改，她的位置不跳。
-- **键在 Rust 这边**（`config.rs`）：Rust 读的每个设置都在 `config.rs` 里声明一次：常量名、字段名、种类、默认值（新配置从这些默认值开始，`data.rs` 的 `defaults`），比如 `DND dnd: Flag = "dnd" => false`。种类决定字段的类型：`Flag` 只有 `true` 算开、`On` 只有 `false` 算关（都是 `bool`），`Text`、`Num`、`UInt`、`Int`、`YesNo` 是 `Option<String/f64/u64/i64/bool>`（不是这个类型就是 `None`，调用处自己给缺省值，和以前 `as_str().unwrap_or(..)` 一样），`List` 是字符串列表，`Raw` 是原样的 JSON（没有就是 `Null`）。只有页面用、Rust 不读的键只登记默认值，不生成常量和字段。加一个 Rust 要读的设置：在 `config.rs` 里加一行，读的地方用 `sh.config().字段`；`CONFIG_TS_BLESS=1 cargo test config` 把它写进 `src/shared/config.ts`。**页面能把它设成什么也写在这一行**（2026-11-14 起；之前是 `settings.rs` 里按键名写的一个大 `match`，和声明不在一处）：行尾的 `set <Check>`，`Bool`（true / false）、`OneOf(&["auto", "zh", "en"])`（这几个词之一，`config.ts` 里的类型也跟着是 `'auto' | 'zh' | 'en'`）、`UIntOf(&[32, 48])`（这几个整数之一）、`With(函数)`（布局、列表这类有结构的，函数在 `settings.rs` 或它所属的模块里）、`Asking(函数)`（要问她才知道的：有哪些宠物、快捷键有没有重复）。没写 `set` 的键页面改不了（`config.rs` 的测试 `the_keys_the_pages_may_not_set` 列着是哪几个，多出一个就失败）。只有页面用、Rust 不读、但要经补丁设置的键（`capsule`、`boardSets`、`widgetSize`、`mailAgent`……）也在这里声明一行，只为它的 `set`。
+- **键在 Rust 这边**（`config.rs`）：Rust 读的每个设置都在 `config.rs` 里声明一次：常量名、字段名、种类、默认值（新配置从这些默认值开始，`data.rs` 的 `defaults`），比如 `DND dnd: Flag = "dnd" => false`。种类决定字段的类型：`Flag` 只有 `true` 算开、`On` 只有 `false` 算关（都是 `bool`），`Text`、`Num`、`UInt`、`Int`、`YesNo` 是 `Option<String/f64/u64/i64/bool>`（不是这个类型就是 `None`，调用处自己给缺省值，和以前 `as_str().unwrap_or(..)` 一样），`List` 是字符串列表，`Raw` 是原样的 JSON（没有就是 `Null`）。只有页面用、Rust 不读的键只登记默认值，不生成常量和字段。加一个 Rust 要读的设置：在 `config.rs` 里加一行，读的地方用 `sh.config().字段`；`CONFIG_TS_BLESS=1 cargo test -p waku-settings config` 把它写进 `src/shared/config.ts`。**页面能把它设成什么也写在这一行**（2026-11-14 起；之前是 `settings.rs` 里按键名写的一个大 `match`，和声明不在一处）：行尾的 `set <Check>`，`Bool`（true / false）、`OneOf(&["auto", "zh", "en"])`（这几个词之一，`config.ts` 里的类型也跟着是 `'auto' | 'zh' | 'en'`）、`UIntOf(&[32, 48])`（这几个整数之一）、`With(函数)`（布局、列表这类有结构的，函数在 `settings.rs` 或它所属的模块里）、`Asking(函数)`（要问她才知道的：有哪些宠物、快捷键有没有重复）。没写 `set` 的键页面改不了（`config.rs` 的测试 `the_keys_the_pages_may_not_set` 列着是哪几个，多出一个就失败）。只有页面用、Rust 不读、但要经补丁设置的键（`capsule`、`boardSets`、`widgetSize`、`mailAgent`……）也在这里声明一行，只为它的 `set`。
 - **快照**（2026-11-12 起）：`Shared::settings` 是 `Lock<Arc<Config>>`。`sh.config()` 只在锁里拿走一个 Arc 就放锁，之后怎么读都不再碰锁；一处要读几个键时先 `let config = sh.config();`，读到的是同一时刻的。改设置（`Shared::change`、`keep_settings`）在锁里复制一份对象、改、写文件、换上新的快照，旧快照留给还拿着它的人。`config.json` 的格式没变：快照里存着文件的整个对象，页面写进来、`config.rs` 没声明的键，和类型不对的值（比如手改过的文件），都照样原样读进、写回、发给页面（`data.rs` 的测试 `a_key_not_declared_is_kept`，`config.rs` 的测试 `the_snapshot_keeps_the_object_whole`），新旧版本互相兼容。
 - **高度**：面板宽 520px，正文高度不超过屏幕（`screen.availHeight` 减去头、页签、脚），超出的在正文里滚动；页签切换时岛的高度用弹簧过渡。
 

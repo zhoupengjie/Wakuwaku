@@ -51,7 +51,7 @@ fn address(u: &str) -> String {
 // The few characters a server goes by: its port, or its host when the port
 // is its scheme's own.
 pub fn short(u: &str) -> Option<String> {
-    let url = tauri::Url::parse(&address(u)).ok()?;
+    let url = url::Url::parse(&address(u)).ok()?;
     let host = url.host_str()?.to_string();
     Some(match url.port() {
         Some(port) => port.to_string(),

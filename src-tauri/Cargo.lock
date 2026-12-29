@@ -4376,6 +4376,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "waku-plugins"
+version = "0.4.5"
+dependencies = [
+ "block2",
+ "core-foundation",
+ "libc",
+ "objc2",
+ "serde_json",
+ "ureq",
+ "url",
+ "waku-foundation",
+ "waku-network",
+ "waku-platform",
+ "windows",
+]
+
+[[package]]
 name = "waku-runtime"
 version = "0.4.5"
 dependencies = [
@@ -4434,6 +4451,7 @@ dependencies = [
  "waku-monitor",
  "waku-network",
  "waku-platform",
+ "waku-plugins",
  "waku-runtime",
  "waku-settings",
  "waku-widgets",

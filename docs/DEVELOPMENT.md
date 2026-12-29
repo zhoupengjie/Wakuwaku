@@ -126,6 +126,8 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     mail/                 默认启用的邮件服务。关闭 mail 功能时桌面应用不依赖它
       src/lib.rs          邮件：找服务器（像 Thunderbird 那样）、IMAP（io-imap）、每个邮箱一个线程盯着收件箱、收件箱和读信、写信和发信（SMTP）、走代理、交给 Claude / Codex / Antigravity、密码存进凭据管理器
       src/host.rs         邮件向应用请求的服务和事件
+    plugins/              内置插件和轮询调度。通过 Host 接口向桌面发布组件
+      src/lib.rs          她替你跑的插件（天气、股票、番茄钟、倒计时、久坐提醒、CI、开发服务器、日历、正在播放）：开关、参数、在她自己的进程里按各自的节拍跑；卡片上的按钮按回给插件（act）；calendar/ 里是农历和节气（lunar.rs）、.ics 的解析（ics.rs），media.rs 读 Windows 的媒体会话（SMTC）
   src/
     main.rs               入口：先看参数（守护进程、读传感器、各家 hook 的 --wakuwaku-*），单实例，再搭 Tauri 的 Builder：注册页面能调的命令、wakuplugin://、启动时的各步
     shared.rs             桌面宿主 Shared（窗口、托盘、桌面服务和 Runtime）和它的方法：日志、发给页面（redraw、push_asks、push_settings）、改设置、全屏、静默、退出；还有她在哪（set_display、set_out、absorb、come_home）
@@ -165,7 +167,7 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     lhm_setup.rs          监控的 LibreHardwareMonitor 来源：读它的网页服务器；用户点了时下载，以管理员身份装进 Program Files、配置、启动它，它自己的开机任务
     fullscreen.rs         别的程序是否全屏（user32）
     winkeys.rs            任务栏的 Win 键：Win+1…9、Win+T、Win+B 从藏起来的 Windows 任务栏接过来（低级键盘钩子，自己的线程），按她的顺序
-    plugins.rs, plugins/  她替你跑的插件（天气、股票、番茄钟、倒计时、久坐提醒、CI、开发服务器、日历、正在播放）：开关、参数、在她自己的进程里按各自的节拍跑；卡片上的按钮按回给插件（act）；calendar/ 里是农历和节气（lunar.rs）、.ics 的解析（ics.rs），media.rs 读 Windows 的媒体会话（SMTC）
+    plugins.rs            内置插件和第三方插件的设置检查、组件归属与运行入口
     addons/               第三方插件：从 .zip 装进 <数据目录>/plugins/<id>（校验、解压、原子换入）、注册表、manifest 校验、各插件在灵动岛页面的沙盒 iframe 里跑，用 wakuplugin:// 送文件。mod.rs 是常量和测试；manifest.rs 是 manifest 的读和校验，hosts.rs 是能访问哪些主机，registry.rs 是注册表和每个 id 的安装锁，running.rs 是岛的页面跑哪些，packages.rs 是包的检查、安装、卸载，storage.rs 是插件的存储，files.rs 是 wakuplugin:// 送文件，page.rs 是插件从岛的页面要她做的事
     market.rs             插件市场：读目录（GitHub / Gitee 的 release「market」）、从市场装（大小和 SHA-256 对得上才交给 addons/）、每天看一次更新
     packs.rs              资源包（宠物、壁纸）：装进 <数据目录>/pets/<id> 或 wallpapers/<id>（标上 pack.json，不碰你自己的同名宠物）、更新、卸载时退回默认宠物和留住桌面那一张

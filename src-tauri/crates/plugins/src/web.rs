@@ -130,7 +130,7 @@ mod tests {
     #[test]
     fn an_error_page_says_what_it_is() {
         let page = |status, body: &str| Answer { status, body: body.into() };
-        assert_eq!(refused(&page(404, include_str!("../../../test/fixtures/plugins/chart-none.json"))), "404: No data found, symbol may be delisted");
+        assert_eq!(refused(&page(404, include_str!("../../../../test/fixtures/plugins/chart-none.json"))), "404: No data found, symbol may be delisted");
         assert_eq!(refused(&page(404, r#"{"message":"Not Found","documentation_url":"https://docs.github.com/rest","status":"404"}"#)), "404: Not Found");
         assert_eq!(refused(&page(400, r#"{"error":true,"reason":"Cannot initialize WeatherVariable from invalid String value x"}"#)), "400: Cannot initialize WeatherVariable from invalid String value x");
         assert_eq!(refused(&page(502, "<html>bad gateway</html>")), "HTTP 502");

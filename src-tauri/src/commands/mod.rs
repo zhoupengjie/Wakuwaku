@@ -53,5 +53,5 @@ pub fn jump_to(sh: &Shared, id: &str) -> bool {
 // shows what it did at once. False for one of no plugin of hers.
 #[tauri::command]
 pub async fn widget_act(app: AppHandle, id: String, action: String) -> bool {
-    plugins::act(&shared(&app), &id, &action)
+    plugins::act(shared(&app).as_ref(), &id, &action)
 }

@@ -42,7 +42,7 @@ pub struct Shared {
     pub widgets: Lock<widgets::Widgets>,
     pub today: Lock<widgets::Today>,
     // The plugins she runs for you (plugins.rs).
-    pub plugins: Lock<plugins::Runner>,
+    pub plugins: plugins::Service,
     // The mail accounts being watched (mail.rs).
     #[cfg(feature = "mail")]
     pub mail: mail::Service,
@@ -83,7 +83,7 @@ impl Shared {
             win: Lock::new("win", pet::Win::default()),
             island: Lock::new("island", island::Island::default()),
             widgets: Lock::new("widgets", widgets::Widgets::default()),
-            plugins: Lock::new("plugins", plugins::Runner::default()),
+            plugins: plugins::Service::default(),
             #[cfg(feature = "mail")]
             mail: mail::Service::default(),
             today: Lock::new("today", today),

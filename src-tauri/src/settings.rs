@@ -707,7 +707,7 @@ pub fn apply_patch(sh: &Arc<Shared>, patch: &Value) -> Value {
     if crash_auto {
         crate::crash::send_now(sh);
     }
-    if plugins && plugins::sync(sh) {
+    if plugins && plugins::sync(sh.as_ref()) {
         sh.redraw();
     }
     // Mail kept offline for more or less: each account's sync at it now,

@@ -180,7 +180,7 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> String {
-        std::fs::read_to_string(format!("{}/../test/fixtures/plugins/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+        std::fs::read_to_string(format!("{}/../../../test/fixtures/plugins/{name}", env!("CARGO_MANIFEST_DIR"))).unwrap()
     }
 
     // Three turns against the recorded answers, as ci.ps1 posted them kept

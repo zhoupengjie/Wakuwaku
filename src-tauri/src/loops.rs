@@ -88,7 +88,7 @@ pub fn widgets(sh: &Arc<Shared>) {
             }
             // The plugins she runs: started, stopped, started again
             // (her language changed, too: the weather's words).
-            changed |= plugins::sync(&watcher);
+            changed |= plugins::sync(watcher.as_ref());
             if changed {
                 watcher.redraw_widgets();
             }

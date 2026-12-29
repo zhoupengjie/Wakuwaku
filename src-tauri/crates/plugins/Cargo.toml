@@ -1,0 +1,23 @@
+[package]
+name = "waku-plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+waku-foundation = { path = "../foundation" }
+waku-network = { path = "../network" }
+waku-platform = { path = "../platform" }
+serde_json.workspace = true
+url.workspace = true
+ureq.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+objc2.workspace = true
+core-foundation.workspace = true
+libc.workspace = true

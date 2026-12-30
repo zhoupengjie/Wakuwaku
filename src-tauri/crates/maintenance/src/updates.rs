@@ -685,9 +685,7 @@ fn hand_over(sh: &impl Host, exe: &Path, version: &str, by: &str) -> Result<(), 
     let me = std::process::id().to_string();
     // Refused by Windows for a virus (ERROR_VIRUS_INFECTED, _DELETED: an
     // antivirus scanning it as it starts), or gone already: blocked too.
-    let mut args = vec![AFTER_UPDATE, &me, crate::starts::BY_FLAG, by];
-    args.extend_from_slice(sh.restart_flags());
-    let mut new = crate::detach::start(exe, &args).map_err(|e| {
+    let mut new = crate::detach::start(exe, &[AFTER_UPDATE, &me, crate::starts::BY_FLAG, by]).map_err(|e| {
         let why = format!("{} would not start ({e})", exe.display());
         if matches!(e.raw_os_error(), Some(225 | 226)) || !exe.is_file() { Failed::Lost(why) } else { Failed::Start(why) }
     })?;

@@ -87,13 +87,8 @@ impl Prompts {
         })
     }
 
-    /// Check her deadline in the same critical section as the answer. A
-    /// click can arrive just before the next tick retires an old request.
-    pub fn answer_at(&self, id: u64, choice: &Value, deny: &str, now: u64) -> (bool, Vec<u64>) {
-        Queue::change(&self.agents, |agents, _| {
-            let expired = agents.expire(now);
-            (agents.answer(id, choice, deny), expired)
-        })
+    pub fn answer(&self, id: u64, choice: &Value, deny: &str) -> bool {
+        Queue::change(&self.agents, |agents, _| agents.answer(id, choice, deny))
     }
 
     pub fn dismiss(&self, id: u64) -> bool {

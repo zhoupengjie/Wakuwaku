@@ -156,8 +156,6 @@ pub(super) fn is_minimized(_win: &WebviewWindow) -> bool {
 // height (2026-10-10, as a game went full screen and back). Not while it is
 // minimized (MINIMIZED); given back, laid where it belongs at once.
 pub fn keep_on_screen(sh: &Shared) {
-    #[cfg(all(windows, feature = "hybrid"))]
-    if crate::hybrid::refresh() { return; }
     // A display come or gone: her taskbar on the others too (bars.rs).
     crate::bars::sync(&crate::shared(&sh.app));
     let (is_up, pos, size) = {

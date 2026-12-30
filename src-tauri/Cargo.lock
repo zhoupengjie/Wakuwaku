@@ -4343,7 +4343,6 @@ dependencies = [
 name = "waku-desktop"
 version = "0.4.5"
 dependencies = [
- "serde",
  "serde_json",
  "waku-foundation",
 ]
@@ -4588,7 +4587,6 @@ dependencies = [
  "waku-widgets",
  "webview2-com",
  "windows-core",
- "windows-sys 0.61.2",
  "winreg",
 ]
 

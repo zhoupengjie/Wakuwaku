@@ -11,7 +11,7 @@ impl Shared {
     // on her own port, with her own data folder; a test's copy on another
     // port, or with a folder of its own, leaves it as it is.
     pub fn keeps_login(&self) -> bool {
-        !cfg!(all(windows, feature = "hybrid")) && self.port == DEFAULT_PORT && std::env::var_os("WAKUWAKU_USER_DATA").is_none()
+        self.port == DEFAULT_PORT && std::env::var_os("WAKUWAKU_USER_DATA").is_none()
     }
 
     // Start at login kept up as she starts, off the thread starting her
@@ -90,12 +90,6 @@ impl Shared {
         // page through it.
         let going = self.clone();
         std::thread::spawn(move || {
-            #[cfg(all(windows, feature = "hybrid"))]
-            if crate::hybrid::active() {
-                crate::hybrid::shutdown();
-                going.app.exit(0);
-                return;
-            }
             island::handoff_out(&going);
             going.app.exit(0);
         });

@@ -479,10 +479,6 @@ fn handle(sh: &Arc<impl Host>, mut req: Request, is_debug: bool, hooks: &SyncSen
             let status = sh.ready();
             let ready = json!({ "pet": status.pet, "island": status.island });
             let mut body = json!({ "ok": true, "app": "wakuwaku", "runtime": "tauri", "state": sh.runtime().sessions.current(now_ms()), "ready": ready, "waiting": status.waiting });
-            if let Some((renderer, shown)) = sh.native_surface() {
-                body["renderer"] = json!(renderer);
-                body["ready"]["island"] = json!(shown);
-            }
             if is_debug {
                 let (pet, island) = sh.debug_windows();
                 body["window"] = pet;

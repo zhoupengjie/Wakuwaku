@@ -37,8 +37,6 @@ pub fn run(launch: Desktop) {
                 let sh = shared(app);
                 sh.log("quitting: the bar given back, the mail stopped");
                 // Her island out of Explorer's taskbar before it goes with her.
-                #[cfg(all(windows, feature = "hybrid"))]
-                crate::hybrid::shutdown();
                 embed::stop();
                 island::release_bar(&sh);
                 #[cfg(feature = "mail")]
@@ -77,10 +75,7 @@ fn setup(app: &mut tauri::App, launch: Desktop) -> Result<(), Box<dyn std::error
     // A wallpaper slideshow kept goes on turning without the settings
     // opened (a Mac's own thread; Windows' slideshow is the system's).
     paper::start();
-    // A portable preview must not replace the installed app's notification icon.
-    if !cfg!(all(windows, feature = "hybrid")) {
-        notify::register(&dir);
-    }
+    notify::register(&dir);
 
     let (services, hub_failed) = waku_app::Services::open(&dir, settings, &waku_platform::calendar::local_date());
     let sh = Shared::new(app.handle().clone(), dir, port, services);
@@ -100,13 +95,7 @@ fn setup(app: &mut tauri::App, launch: Desktop) -> Result<(), Box<dyn std::error
     sh.keep_login(at_login);
     taskbar::recover(&sh);
 
-    #[cfg(all(windows, feature = "hybrid"))]
-    let native = crate::hybrid::requested(&sh);
-    #[cfg(not(all(windows, feature = "hybrid")))]
-    let native = false;
-    if !native {
-        pet::create(&sh)?;
-    }
+    pet::create(&sh)?;
     // Windows' own taskbar's pinned programs, once: hers seeded from
     // them, those she kept before after them (pins.rs).
     if !sh.config().taskbar_pins_imported {
@@ -127,10 +116,6 @@ fn setup(app: &mut tauri::App, launch: Desktop) -> Result<(), Box<dyn std::error
         sh.starts_full_screen();
         sh.log(&format!("an app full screen as she starts: {}; her home waits for it to go", fullscreen::front()));
     }
-    #[cfg(all(windows, feature = "hybrid"))]
-    if native {
-        crate::hybrid::start(&sh)?;
-    }
     island::apply_visibility(&sh);
     tray::create(&sh)?;
     server::serve(sh.clone(), listener);
@@ -139,7 +124,7 @@ fn setup(app: &mut tauri::App, launch: Desktop) -> Result<(), Box<dyn std::error
     #[cfg(feature = "mail")]
     mail::sync(&sh);
     // The desktop's widgets (desk/).
-    if !native { desk::sync(&sh); }
+    desk::sync(&sh);
     // Her updates looked for (a downloaded exe only).
     updates::start(&sh);
     // The plugin market's: what was read of it before, and its looks
@@ -150,45 +135,26 @@ fn setup(app: &mut tauri::App, launch: Desktop) -> Result<(), Box<dyn std::error
 
     // Her threads that look every so often (loops.rs): the mouse's,
     // for both windows (click-through, her eyes, drags).
-    if !native { loops::pointer(&sh); }
+    loops::pointer(&sh);
     // The widgets: today's from the start; the tokens' each minute
     // while they are on; a script's gone once it stops sending.
     sh.count_today(|_| {});
-    if !native {
-        loops::widgets(&sh);
-        loops::monitor(&sh);
-    }
+    loops::widgets(&sh);
+    loops::monitor(&sh);
 
     // Her island inside Windows' taskbar, looked after every second
     // while it is set to be there (embed.rs).
-    if !native { embed::start(&sh); }
+    embed::start(&sh);
     // Another app full screen; then endings held, prompts out of
     // time, sessions gone quiet, the windows on screen.
     loops::fullscreen(&sh, watch);
     loops::ticker(&sh);
 
-    first_run(&sh, found.is_empty(), !native);
+    first_run(&sh, found.is_empty());
     Ok(())
 }
 
-#[cfg(all(windows, feature = "hybrid"))]
-pub(crate) fn resume_classic(sh: &Arc<Shared>, settings: Option<String>) {
-    sh.log("native UI: resuming classic pages on this session");
-    if let Err(e) = pet::create(sh) {
-        sh.log(&format!("native UI: unable to restore pet: {e}"));
-    }
-    island::apply_visibility(sh);
-    desk::sync(sh);
-    loops::pointer(sh);
-    loops::widgets(sh);
-    loops::monitor(sh);
-    embed::start(sh);
-    if let Some(tab) = settings {
-        island::open_settings(sh, (!tab.is_empty()).then_some(tab.as_str()));
-    }
-}
-
-fn first_run(sh: &Arc<Shared>, no_pets: bool, welcome: bool) {
+fn first_run(sh: &Arc<Shared>, no_pets: bool) {
     // No pet at all yet: the default one (Claude小姐), from the exe
     // (fetch.rs seed_default_pet); written nowhere (the disk full,
     // the folder not to be written), downloaded; that failing too,
@@ -233,7 +199,7 @@ fn first_run(sh: &Arc<Shared>, no_pets: bool, welcome: bool) {
     // connected was too much for one who keeps her as a pet only,
     // with no way to stop it (the user, 2026-10-13); nor once "not
     // now" was said (connectHintOff, the welcome's or the island's).
-    if welcome && !connection::look_connected(sh.port) && !sh.config().onboarded && !sh.config().welcome_opened && !sh.config().connect_hint_off {
+    if !connection::look_connected(sh.port) && !sh.config().onboarded && !sh.config().welcome_opened && !sh.config().connect_hint_off {
         sh.change(json!({ "welcomeOpened": true }));
         island::open_settings(sh, Some("connect"));
     }

@@ -73,8 +73,6 @@ impl Shared {
     }
 
     pub(crate) fn to_pages(&self, event: PageEvent) {
-        #[cfg(all(windows, feature = "hybrid"))]
-        if crate::hybrid::refresh() { return; }
         // Her window hidden (she is home) hears no updates: it gets the
         // whole state as it shows (pet.rs apply_visibility).
         let pet_hears = !event.needs_visible_pet() || pet::is_up(self);
@@ -89,11 +87,6 @@ impl Shared {
 
     // The mood or the settings changed: the pages, the tray, the settings.
     pub fn redraw(&self) {
-        #[cfg(all(windows, feature = "hybrid"))]
-        if crate::hybrid::refresh() {
-            tray::refresh(self);
-            return;
-        }
         self.to_pages(PageEvent::Update(self.payload()));
         tray::refresh(self);
         self.push_settings();

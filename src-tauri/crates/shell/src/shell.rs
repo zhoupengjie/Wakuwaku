@@ -474,17 +474,6 @@ mod imp {
         if bars.is_empty() || std::fs::write(hang_mark(file), json!({ "pid": pid }).to_string()).is_err() {
             return false;
         }
-        raise_bars(bars);
-        true
-    }
-
-    // Her taskbar thread missed its start deadline. As for a hang, give
-    // Explorer the front at once, leaving the saved state for restore.
-    pub fn show_bars_async() {
-        raise_bars(taskbars());
-    }
-
-    fn raise_bars(bars: Vec<isize>) {
         for h in bars {
             // SAFETY: Explorer's windows; a gone one does nothing.
             unsafe {
@@ -492,6 +481,7 @@ mod imp {
                 SetWindowPos(h as Hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
             }
         }
+        true
     }
 
     // The guard's side: told every two seconds whether she is hung (her main
@@ -725,7 +715,7 @@ mod imp {
 }
 
 #[cfg(windows)]
-pub use imp::{explorer_tray_and_pid, show_bars_async};
+pub use imp::explorer_tray_and_pid;
 pub use imp::{desktop_up, explorer_pid, explorer_tray, guard, hang_state, hide, shown_for_hang, HangBack, keep_room, kept_room, lone_win, recover, rehide, restore, room, running_for, show_bars, shown_bar, shown_room, spawn_guard, started, taskbar_created, taskbars, visible};
 
 // The shell's windows Win pressed alone may go by, none of them hers

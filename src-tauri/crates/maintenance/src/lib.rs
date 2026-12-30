@@ -21,7 +21,6 @@ pub trait Host: Send + Sync + 'static {
     fn runtime(&self) -> &Runtime;
     /// Only a compatible build may replace herself with a public asset.
     fn accepts_release(&self) -> bool;
-    fn restart_flags(&self) -> &'static [&'static str] { &[] }
     fn is_visible(&self) -> bool;
     fn lang(&self) -> &'static str;
     fn log(&self, line: &str);

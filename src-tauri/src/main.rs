@@ -14,8 +14,6 @@ mod crash;
 mod desk;
 mod desktop;
 mod embed;
-#[cfg(all(windows, feature = "hybrid"))]
-mod hybrid;
 mod island;
 mod launch;
 mod lhm_setup;

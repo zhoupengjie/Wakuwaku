@@ -330,39 +330,6 @@ pub fn release_bar(sh: &Shared) {
     sync_bar(sh, false);
 }
 
-// A verified resident may borrow the same guard and strip as the web
-// window. Do not mark it as a created WebView: page commands must never
-// address a worker's HWND. Release while that HWND is still known.
-#[cfg(all(windows, feature = "hybrid"))]
-pub fn native_surface(sh: &Shared, ready: Option<(isize, &waku_desktop::hybrid::State)>) {
-    let Some((hwnd, state)) = ready else {
-        if self::hwnd(sh) != 0 {
-            release_bar(sh);
-            // Explorer can restart between taking the strip and registration.
-            if taskbar::is_up() {
-                taskbar::give_back(sh);
-            }
-            let mut isl = sh.island.lock().unwrap();
-            isl.hwnd = 0;
-            isl.shown = false;
-            isl.size = (0, 0);
-            isl.pos = (0, 0);
-        }
-        return;
-    };
-    let r = state.rect;
-    {
-        let mut isl = sh.island.lock().unwrap();
-        isl.hwnd = hwnd;
-        isl.shown = true;
-        isl.pos = (r.x, r.y);
-        isl.size = (r.w, r.h);
-        isl.sf = f64::from(state.scale);
-        isl.bottom = state.bottom;
-    }
-    sync_bar(sh, state.taskbar && is_shown(sh));
-}
-
 // Explorer started again: it forgot the strip, which is asked for anew.
 #[cfg(windows)]
 pub fn take_strip_again(sh: &Shared) {
@@ -376,12 +343,6 @@ pub fn take_strip_again(sh: &Shared) {
     };
     // Should it remember after all, a second registration would be refused.
     appbar::remove(hwnd);
-    #[cfg(all(windows, feature = "hybrid"))]
-    if crate::hybrid::active() {
-        // Re-register from the controller, outside the shell message thread.
-        crate::hybrid::refresh();
-        return;
-    }
     place(sh);
 }
 

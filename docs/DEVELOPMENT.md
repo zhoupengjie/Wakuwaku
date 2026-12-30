@@ -241,7 +241,7 @@ scripts/check-workspace.mjs  检查工作区依赖方向、桌面入口、无界
 scripts/make-icons.js     画图标（node + ImageMagick），输出提交在 src-tauri/icons
 scripts/build-mac.sh      将 macOS 可执行文件、图标和 Info.plist 封装为 Wakuwaku.app
 scripts/build-release.ps1 编译发布用的 exe，不带本机路径（见「构建和运行」）；scripts/gitee-release.ps1 把发布复制到 Gitee
-scripts/build-hybrid-windows.ps1  用独立的编译目录打包 Windows x64 混合预览。直接运行包内的 Wakuwaku.exe 启动混合界面，Start-Classic.cmd 或 --classic 启动经典界面。普通构建不启用 hybrid
+scripts/build-hybrid-windows.ps1  用独立的编译目录打包 Windows x64 混合预览。日常入口、开机启动、旧快捷方式和 --hybrid 均沿用经典界面。不根据上次保存的布局切换渲染器。仅开发时显式使用 --native-preview 对照 CPUI 和 GPUI，--classic 始终优先。普通构建不启用 hybrid
 tools/gpui-island/        独立的 GPUI 灵动岛回放工具，使用 Codex 样本和她的会话逻辑。构建与操作见该目录的 README，不参与正式应用的打包。
 tools/native-ui/          Windows 预览的独立 Rust 工作区。client/ 负责读写消息，resident/ 用 CPUI 画常驻栏和折叠岛，panel/ 用 GPUI 画会话、确认和快速设置
   vendor/gpui_renderer_d3d11/  仅供该工作区使用的 Windows 渲染器，按显示器选显卡并提交透明窗口。改动和许可证见目录内的 README.md 和 LICENSE-APACHE

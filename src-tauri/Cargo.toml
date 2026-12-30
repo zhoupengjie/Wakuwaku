@@ -106,7 +106,7 @@ tiny_http = { path = "vendor/tiny_http" }
 
 [features]
 default = ["custom-protocol", "mail"]
-# Opt-in Windows bundle. Launches the resident by default, with --classic as a fallback.
+# Windows bundle. Its native UI experiment requires an explicit --native-preview.
 hybrid = ["dep:windows-sys"]
 mail = ["dep:waku-mail", "waku-app/mail"]
 # Serve the pages from the binary; without it Tauri waits for a dev server.

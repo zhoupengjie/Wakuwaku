@@ -2,7 +2,25 @@
 //! work we allow, never the entire machine's graphics settings.
 use super::{Adapter, Power, Rect};
 use crate::screen::Area;
+use std::ffi::OsStr;
 use std::time::Duration;
+
+/// Her saved layout must never opt her into an unfinished renderer.
+/// Old shortcuts pass --hybrid, even when their owner only wants to open
+/// Wakuwaku. Keep those on the same pages as Explorer and logon launches.
+pub const NATIVE_PREVIEW: &str = "--native-preview";
+
+pub fn native_preview_requested(args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> bool {
+    let mut preview = false;
+    for arg in args {
+        let arg = arg.as_ref();
+        if arg == "--classic" {
+            return false;
+        }
+        preview |= arg == NATIVE_PREVIEW;
+    }
+    preview
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Supply {

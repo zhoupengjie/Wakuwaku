@@ -106,22 +106,14 @@ function Assert-HybridPrivacy([string]$Name, [byte[]]$Bytes) {
     }
 }
 
+# Earlier bundles exposed both shortcuts. Keep them usable even when
+# someone moved the optional workers out of the way.
 $start = @'
 @echo off
 setlocal DisableDelayedExpansion
-if not exist "%~dp0Wakuwaku.exe" goto incomplete
-if not exist "%~dp0ui\waku-resident.exe" goto incomplete
-if not exist "%~dp0ui\waku-panel.exe" goto incomplete
-start "" /D "%~dp0." "%~dp0Wakuwaku.exe" --hybrid
-if errorlevel 1 exit /b 1
-exit /b 0
-:incomplete
-echo Extract the entire Wakuwaku ZIP before starting the preview.
-pause
-exit /b 1
+start "" /D "%~dp0." "%~dp0Wakuwaku.exe"
+exit /b %errorlevel%
 '@
-# Keep the previous --hybrid entry point for existing shortcuts. The
-# recovery launcher must work even when one of the UI helpers is missing.
 $classic = @'
 @echo off
 setlocal DisableDelayedExpansion
@@ -129,51 +121,25 @@ start "" /D "%~dp0." "%~dp0Wakuwaku.exe" --classic
 exit /b %errorlevel%
 '@
 $readme = @"
-Wakuwaku v$version · Windows x64 混合界面预览
+Wakuwaku v$version · Windows x64
 
-1. 把 ZIP 完整解压到一个可写的新文件夹，保留 ui 子目录。
-2. 从系统托盘退出已运行的 Wakuwaku。双击 Wakuwaku.exe 启动混合模式。
-3. 如需经典界面，退出后双击 Start-Classic.cmd，或运行 Wakuwaku.exe --classic。
+1. 将整个 ZIP 解压到可写的文件夹，保留现有的 wakuwaku-data。
+2. 从托盘退出正在运行的 Wakuwaku，再双击 Wakuwaku.exe。
+3. 任务栏、灵动岛和 Dock 都使用原来的经典界面。重启不会因为布局改变而换界面。
+   原有的 Start-Hybrid.cmd 和 Start-Classic.cmd 快捷方式仍可用。
 
-单击胶囊展开会话，单击面板外收起。右键单击胶囊或点面板齿轮打开快速设置，
-可选择底部任务栏、顶部灵动岛或底部灵动岛。点键盘图标后可用 Ctrl+, 和 Esc。
-任务栏模式下，Win+T 定位应用，Win+B 定位托盘。用方向键移动，按 Esc 返回。
+经典界面需要 WebView2。程序默认使用旁边的 wakuwaku-data 保存数据。
+ui 子目录仅供开发测试。请勿单独启动其中的程序。
 
-CPUI 负责常驻显示。GPUI 按需启动，跟随显示器所属的显卡。接电时动画上限
-60 帧/秒，使用电池时 30 帧/秒。节电或电量危急时改用 CPUI 简洁模式。
-检测不到屏幕所属显卡时优先选低功耗设备。驱动查询超时会保留可用界面。
-简洁模式和无法完整显示的请求需要回原应用确认。
+Wakuwaku v$version · Windows x64
 
-完整设置、桌宠独立显示、分离式布局、非底部任务栏及多屏同时显示任务栏
-会在本次运行切换到原界面，需要 WebView2。退出后可再用 Wakuwaku.exe 启动。
-混合预览默认将数据写入程序旁的 wakuwaku-data。请勿覆盖日常安装，保留整个
-文件夹，不要单独启动 ui 子目录里的程序。
+1. Extract the ZIP into a writable folder. Keep your existing wakuwaku-data.
+2. Quit any running Wakuwaku from the system tray and open Wakuwaku.exe.
+3. The taskbar, island and dock all use the same classic interface across restarts.
+   Both earlier shortcuts, Start-Hybrid.cmd and Start-Classic.cmd, still work.
 
-Wakuwaku v$version · Windows x64 hybrid preview
-
-1. Extract the entire ZIP into a new writable folder. Keep the ui subfolder.
-2. Quit any running Wakuwaku from the system tray. Double-click Wakuwaku.exe.
-3. For the classic interface, quit and open Start-Classic.cmd or run Wakuwaku.exe --classic.
-   Run as a normal user.
-
-Click the capsule for sessions and click outside to close. Right-click the capsule
-or click the gear for Quick settings. Choose a bottom taskbar or an island above or
-below. Click the keyboard icon to use shortcuts such as Ctrl+, and Esc.
-On the taskbar, Win+T focuses apps and Win+B focuses tray icons. Navigate with the
-arrow keys and press Esc to return.
-
-CPUI draws the resident UI. The GPUI panel opens on demand on the display adapter.
-Animation is capped at 60 fps on AC and 30 fps on battery. Energy saver or critical
-battery switches to the compact CPU view. If the display owner is unknown, the
-app prefers a low-power adapter. A slow driver query leaves the current UI in place.
-Review requests in their original app
-when the view is compact or the full operation cannot be shown.
-
-Full settings, a free-standing pet, split layout, non-bottom taskbars and taskbars
-on multiple screens use the original WebView2 interface for that run. You can quit
-and launch Wakuwaku.exe again. Keep this preview separate from your installation.
-Data defaults to wakuwaku-data beside the executable. Keep the ui subfolder intact
-and launch its programs only through Wakuwaku.
+The classic interface uses WebView2. Data lives in wakuwaku-data beside the app
+by default. The ui subfolder is for development. Do not run its helpers directly.
 "@
 
 # Package only the files named here. No staging directory or copies of her user data.

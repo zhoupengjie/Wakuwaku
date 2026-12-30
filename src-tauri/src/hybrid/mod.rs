@@ -86,9 +86,9 @@ fn location() -> Option<PathBuf> {
 }
 
 pub fn requested(sh: &Shared) -> bool {
-    // Only the hybrid build reaches this function. Explorer and login
-    // shortcuts pass no UI flags. Existing --hybrid launchers still work.
-    if std::env::args_os().skip(1).any(|a| a == "--classic") {
+    // Her native workers cannot reproduce every pet, material and panel yet.
+    // Check the explicit preview request *before* looking at her layout.
+    if !waku_desktop::hybrid::native_preview_requested(std::env::args_os().skip(1)) {
         return false;
     }
     if !supported(sh) {

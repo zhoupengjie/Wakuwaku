@@ -3,6 +3,29 @@ use crate::screen::Area;
 use std::time::Duration;
 
 #[test]
+fn her_regular_launchers_keep_the_same_pages_after_a_layout_change() {
+    for args in [
+        &[][..],
+        &["--classic"],
+        &["--hybrid"],
+        &["--wakuwaku-at-login", "task"],
+        &["--wakuwaku-at-login", "run"],
+        &["--wakuwaku-out-of-job"],
+        &["--hybrid", "--wakuwaku-out-of-job"],
+        &["--native-preview=1"],
+        &["--native-preview", "--classic"],
+        &["--classic", "--native-preview"],
+    ] {
+        assert!(!native_preview_requested(args), "{args:?}");
+    }
+    assert!(native_preview_requested(["--native-preview"]));
+    assert!(native_preview_requested([
+        "--native-preview",
+        "--wakuwaku-out-of-job"
+    ]));
+}
+
+#[test]
 fn supply_changes_cost_without_requesting_a_different_card() {
     let mut supply = Supply::default();
     assert_eq!(supply.budget(true, false).fps, 60);

@@ -33,6 +33,9 @@ impl Shared {
                 taskbar::wake();
             }
         }
+        // The native preview has neither a browser nor a permanent 3D view.
+        #[cfg(all(windows, feature = "hybrid"))]
+        if crate::hybrid::active() { return quiet; }
         self.keep_brisk(quiet);
         quiet
     }

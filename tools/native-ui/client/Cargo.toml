@@ -1,0 +1,9 @@
+[package]
+name = "waku-ui-client"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+waku-desktop = { path = "../../../src-tauri/crates/desktop" }

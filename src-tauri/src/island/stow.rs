@@ -96,6 +96,8 @@ pub fn ready(sh: &Arc<Shared>) {
 }
 
 pub fn apply_visibility(sh: &Arc<Shared>) {
+    #[cfg(all(windows, feature = "hybrid"))]
+    if crate::hybrid::refresh() { return; }
     // Told before it shows, so the strip never shows over the full screen;
     // told it is over once it has gone (or, the full screen gone, stays up).
     let over = over_full(sh);

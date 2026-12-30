@@ -106,6 +106,8 @@ tiny_http = { path = "vendor/tiny_http" }
 
 [features]
 default = ["custom-protocol", "mail"]
+# Windows only, explicitly started with --hybrid.
+hybrid = ["dep:windows-sys"]
 mail = ["dep:waku-mail", "waku-app/mail"]
 # Serve the pages from the binary; without it Tauri waits for a dev server.
 custom-protocol = ["tauri/custom-protocol"]
@@ -120,6 +122,10 @@ strip = true
 [target."cfg(windows)".dependencies]
 waku-taskbar = { path = "crates/taskbar" }
 winreg.workspace = true
+windows-sys = { version = "0.61", optional = true, features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_System_JobObjects",
+    "Win32_System_Power", "Win32_System_SystemServices", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging",
+] }
 # WebView2's ProcessFailed: her pages' renderer gone (crash.rs); both
 # already in the tree, under Tauri.
 webview2-com = "0.39"

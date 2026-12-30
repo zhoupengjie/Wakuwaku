@@ -15,7 +15,7 @@ pub(super) static TICKS: AtomicU32 = AtomicU32::new(0);
 pub(super) static HELD_AT: AtomicU32 = AtomicU32::new(0);
 pub(super) static SHELL_MSG: AtomicU32 = AtomicU32::new(0);
 thread_local! {
-    // Whether this is the taskbar's thread (run): what is its alone is
+    // Whether this is the active taskbar thread (run): what is its alone is
     // touched only here (a debug build asserts it: work.rs with_work).
     pub(super) static ON_HOST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     // The windows over a display (fills_display), each with that display,
@@ -23,8 +23,7 @@ thread_local! {
     static OVER: std::cell::RefCell<Vec<(isize, isize)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-pub(super) fn run(strip: (i32, i32, i32, i32), ready: std::sync::mpsc::Sender<isize>) {
-    ON_HOST.set(true);
+pub(super) fn run(strip: (i32, i32, i32, i32), ready: &std::sync::mpsc::SyncSender<isize>) -> bool {
     // SAFETY: our own class and window, on this thread, which runs its loop.
     unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
@@ -47,7 +46,7 @@ pub(super) fn run(strip: (i32, i32, i32, i32), ready: std::sync::mpsc::Sender<is
         // Top-level (not message-only): TaskbarCreated is broadcast to those.
         let hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 0, 0, std::ptr::null_mut(), 0, instance, std::ptr::null_mut());
         if hwnd.is_null() {
-            return;
+            return false;
         }
         OURS.store(hwnd as isize, Ordering::SeqCst);
         // The windows' live pictures go on a window of their own over the
@@ -102,12 +101,17 @@ pub(super) fn run(strip: (i32, i32, i32, i32), ready: std::sync::mpsc::Sender<is
         ASK_AT.store(SETTLE_TICKS, Ordering::SeqCst);
         HELD_AT.store(0, Ordering::SeqCst);
         log(&format!("up: window hooks {}, shell hook {shell_hook}, tray {tray} (first: {})", hooks.iter().filter(|h| **h != 0).count(), systray::first()));
-        let _ = ready.send(hwnd as isize);
-
-        let mut msg: Msg = std::mem::zeroed();
-        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        // A timed-out host has nobody to send it WM_STOP. Never dispatch
+        // its queued timer or shell messages; unwind the same way as on quit.
+        let accepted = tray && ready.send(hwnd as isize).is_ok();
+        if accepted {
+            ON_HOST.set(true);
+            let mut msg: Msg = std::mem::zeroed();
+            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            ON_HOST.set(false);
         }
         for hook in hooks.into_iter().filter(|h| *h != 0) {
             UnhookWinEvent(hook);
@@ -135,13 +139,14 @@ pub(super) fn run(strip: (i32, i32, i32, i32), ready: std::sync::mpsc::Sender<is
         }
         DestroyWindow(hwnd);
         OURS.store(0, Ordering::SeqCst);
+        accepted
     }
 }
 
 // A window changed: the buttons are made again (their thread, woken);
 // Explorer's taskbar shown: put away again.
 pub(super) extern "system" fn on_event(_hook: isize, event: u32, hwnd: Hwnd, object: i32, child: i32, _thread: u32, _time: u32) {
-    if object != OBJID_WINDOW || child != 0 || hwnd.is_null() {
+    if !ON_HOST.get() || object != OBJID_WINDOW || child != 0 || hwnd.is_null() {
         return;
     }
     if event == EVENT_OBJECT_SHOW {
@@ -307,6 +312,12 @@ pub(super) fn on_created() {
 }
 
 pub(super) extern "system" fn wndproc(hwnd: Hwnd, msg: u32, wparam: usize, lparam: isize) -> isize {
+    // Windows can call back synchronously during setup or teardown. A late
+    // host must never put Explorer away again, even on TaskbarCreated.
+    if !ON_HOST.get() {
+        // SAFETY: forward the original window message unchanged.
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    }
     match msg {
         WM_TIMER if wparam == SETTLE => settling(hwnd),
         WM_TIMER if wparam == WORK_STILL => {

@@ -4,6 +4,10 @@ use crate::lock::Lock;
 
 // --- The machine: CPU and memory ----------------------------------------------------------
 
+// Only interface counters for a native, low-power taskbar. No GPU sensors.
+#[cfg(windows)]
+pub use sys::Net;
+
 // A network adapter's MIB_IFROW that counts: Ethernet (6) or Wi-Fi (71),
 // up (5), with an address of its own: its MAC, bytes in and out (32 bits).
 #[cfg_attr(not(windows), allow(dead_code))]

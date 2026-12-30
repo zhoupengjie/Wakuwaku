@@ -29,6 +29,9 @@ impl Host for Shared {
     fn put_widget(&self, value: &Value) -> Result<(), &'static str> { Shared::put_widget(self, value) }
     fn come_home(self: &Arc<Self>) { crate::shared::come_home(self); }
 
+    #[cfg(all(windows, feature = "hybrid"))]
+    fn native_surface(&self) -> Option<(&'static str, bool)> { crate::hybrid::surface() }
+
     fn ready(&self) -> Ready {
         Ready { pet: pet::is_ready(self), island: island::is_ready(self), waiting: taskbar::waiting() }
     }

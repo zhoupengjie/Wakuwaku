@@ -27,7 +27,7 @@ const layer = new Map(layers.flatMap((names, i) => names.map(name => ['waku-' + 
 layer.set(host.name, layers.length)
 assert.deepEqual([...members.keys()].sort(), [...layer.keys()].sort(), 'give each new member a place in the dependency graph')
 // tauri-winrt-notification is a standalone WinRT helper. It has no Tauri runtime.
-const framework = name => name !== 'tauri-winrt-notification' && /^(?:tauri(?:-|$)|wry$|tao$|webview2-com$|gpui(?:-|$))/.test(name)
+const framework = name => name !== 'tauri-winrt-notification' && /^(?:tauri(?:-|$)|wry$|tao$|webview2-com$|(?:gpui|cpui)(?:[-_]|$))/.test(name)
 for (const pkg of members.values()) {
   assert.equal(pkg.version, host.version, pkg.name + ' is out of step with her desktop')
   for (const dep of pkg.dependencies) {

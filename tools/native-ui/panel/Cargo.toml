@@ -1,0 +1,20 @@
+[package]
+name = "waku-panel"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+async-channel = "2"
+gpui = { version = "=0.3.0", default-features = false, features = ["windows-manifest"] }
+gpui_platform_windows = "=0.3.0"
+gpui_renderer_d3d11 = "=0.3.0"
+raw-window-handle = "0.6"
+waku-ui-client = { path = "../client" }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

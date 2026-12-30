@@ -7,4 +7,5 @@ publish = false
 
 [dependencies]
 waku-foundation = { path = "../foundation" }
+serde.workspace = true
 serde_json.workspace = true

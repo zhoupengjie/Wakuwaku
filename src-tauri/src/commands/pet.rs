@@ -114,10 +114,12 @@ pub async fn pet_answer(app: AppHandle, id: u64, choice: Value) -> bool {
         return ok;
     }
     let lang = sh.lang();
-    let ok = sh.services.runtime.prompts.answer(id, &choice, &i18n::t(lang, "deny.message"));
+    let (ok, expired) = sh.services.runtime.prompts.answer_at(id, &choice, &i18n::t(lang, "deny.message"), crate::now_ms());
     sh.log(&format!("answer {id}: {choice} -> {ok}"));
-    if ok {
+    if ok || !expired.is_empty() {
         sh.push_asks();
+    }
+    if ok {
         // An approval given on her, for today's count.
         if matches!(choice["action"].as_str(), Some("allow" | "always")) {
             sh.count_today(|t| t.approvals += 1);

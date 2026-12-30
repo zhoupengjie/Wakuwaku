@@ -8,6 +8,8 @@ use super::*;
 // Open them on a page (or where they were). With no home up (she is out of
 // sight), one rises for them and goes once they close.
 pub fn open_settings(sh: &Arc<Shared>, tab: Option<&str>) {
+    #[cfg(all(windows, feature = "hybrid"))]
+    if crate::hybrid::settings(tab) { return; }
     let is_up = sh.is_visible();
     let ready = {
         let mut isl = sh.island.lock().unwrap();
@@ -71,6 +73,8 @@ pub fn settings_closed(sh: &Arc<Shared>) {
 // for the settings), raised over any window on top, and the page told to
 // draw the eye to it (island:look-here) on its own display.
 pub fn show_asks(sh: &Arc<Shared>) {
+    #[cfg(all(windows, feature = "hybrid"))]
+    if crate::hybrid::show() { return; }
     let risen = {
         let up = is_shown(sh);
         let mut isl = sh.island.lock().unwrap();

@@ -228,9 +228,16 @@ pub fn ticker(sh: &Arc<Shared>) {
                 let screens = screen::read(&ticker.app);
                 // Displays come or go, or change: the desktop's widgets' windows
                 // with them (only while there are any).
-                let moved = desk::any() & ticker.put_screens(screens);
-                if moved {
+                let moved = ticker.put_screens(screens);
+                if moved && desk::any() {
                     desk::sync(&ticker);
+                }
+                #[cfg(all(windows, feature = "hybrid"))]
+                if crate::hybrid::active() {
+                    if moved {
+                        crate::hybrid::refresh();
+                    }
+                    continue;
                 }
                 pet::keep_on_screen(&ticker);
                 island::keep_on_screen(&ticker);

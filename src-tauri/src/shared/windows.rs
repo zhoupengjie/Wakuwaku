@@ -22,7 +22,11 @@ impl Shared {
 
     // Our windows' handles (own_window): never another app's.
     pub fn own_windows(&self) -> Vec<isize> {
-        self.own.lock().unwrap().clone()
+        #[allow(unused_mut)]
+        let mut own = self.own.lock().unwrap().clone();
+        #[cfg(all(windows, feature = "hybrid"))]
+        crate::hybrid::own_windows(&mut own);
+        own
     }
 
     pub fn is_own(&self, hwnd: isize) -> bool {

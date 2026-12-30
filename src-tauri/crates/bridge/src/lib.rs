@@ -32,6 +32,7 @@ pub struct Ready {
 
 pub trait Host: Send + Sync + 'static {
     fn runtime(&self) -> &Runtime;
+    fn native_surface(&self) -> Option<(&'static str, bool)> { None }
     fn activity(&self) -> &connection::Activity;
     fn port(&self) -> u16;
     fn log(&self, line: &str);

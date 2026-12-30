@@ -8,6 +8,7 @@
 use super::*;
 use crate::lock::Lock;
 use crate::win32::{FindWindowExW, GetWindowThreadProcessId};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 
 pub(super) struct MessageWindow {
     pub(super) hwnd: isize,
@@ -15,6 +16,17 @@ pub(super) struct MessageWindow {
 }
 
 pub(super) static HOST: Lock<Option<MessageWindow>> = Lock::new("taskbar::win::hold::HOST", None);
+// The host owns process-wide windows and hooks. Even a late one must finish
+// giving them back before another can touch them.
+static HOST_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+struct HostSlot;
+
+impl Drop for HostSlot {
+    fn drop(&mut self) {
+        HOST_BUSY.store(false, Ordering::SeqCst);
+    }
+}
+
 // The buttons' thread (buttons.rs tasks_loop).
 pub(super) static TASKS: Lock<Option<JoinHandle<()>>> = Lock::new("taskbar::win::hold::TASKS", None);
 // The keyboard's thread (keys.rs keys_loop).
@@ -389,10 +401,65 @@ pub(super) fn yield_to_elder() {
     }
 }
 
+// No room for an unanswered offer: send succeeds only if take received the
+// window. A host that missed her deadline cleans up on its own thread.
+fn start_host(
+    timeout: Duration,
+    host: impl FnOnce(&SyncSender<isize>) -> bool + Send + 'static,
+    undo: impl FnOnce() + Send + 'static,
+) -> std::io::Result<Result<MessageWindow, RecvTimeoutError>> {
+    let (ready, accept) = mpsc::sync_channel(0);
+    let thread = std::thread::Builder::new().name("taskbar host".into()).spawn(move || {
+        if !host(&ready) {
+            undo();
+        }
+    })?;
+    Ok(accept.recv_timeout(timeout).map(|hwnd| MessageWindow { hwnd, thread }))
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::{mpsc, start_host, Duration, RecvTimeoutError};
+
+    #[test]
+    fn a_late_host_cannot_enter_its_loop() {
+        let (release, delayed) = mpsc::channel();
+        let (undone, done) = mpsc::channel();
+        // No sleeps or real windows. Keep the host from offering its window
+        // until her wait has already timed out and the receiver is gone.
+        let result = start_host(Duration::ZERO, move |ready| {
+            delayed.recv().unwrap();
+            ready.send(7).is_ok()
+        }, move || undone.send(()).unwrap()).unwrap();
+        assert!(matches!(result, Err(RecvTimeoutError::Timeout)));
+        release.send(()).unwrap();
+        done.recv_timeout(Duration::from_secs(3)).unwrap();
+    }
+
+    #[test]
+    fn a_failed_window_is_given_back_before_disconnect() {
+        let (undone, done) = mpsc::channel();
+        let result = start_host(Duration::from_secs(3), |_| false, move || undone.send(()).unwrap()).unwrap();
+        assert!(matches!(result, Err(RecvTimeoutError::Disconnected)));
+        done.try_recv().unwrap();
+    }
+
+    #[test]
+    fn an_accepted_window_is_given_back_only_by_its_owner() {
+        let host = start_host(Duration::from_secs(3), |ready| ready.send(7).is_ok(), || panic!("unexpected rollback")).unwrap().unwrap();
+        assert_eq!(host.hwnd, 7);
+        host.thread.join().unwrap();
+    }
+}
+
 // Windows' taskbar put away and the tray taken, before the strip is
 // laid; false while another copy holds it, or while Explorer is still
 // starting (this one then waits).
 pub fn take(sh: &dyn Host, strip: (i32, i32, i32, i32)) -> bool {
+    if HOST_BUSY.swap(true, Ordering::SeqCst) {
+        return is_up();
+    }
+    let slot = Arc::new(HostSlot);
     if is_up() {
         return true;
     }
@@ -411,18 +478,40 @@ pub fn take(sh: &dyn Host, strip: (i32, i32, i32, i32)) -> bool {
     // Each step timed, for a start that took long (one took 600 ms
     // where most take 10, 2026-10-13: which step waited on Explorer?).
     let began = Instant::now();
-    if let Err(e) = shell::hide(&file) {
-        sh.log(&format!("taskbar: could not write {}: {e}", file.display()));
+    let guarded = shell::spawn_guard(&file);
+    if !guarded {
+        sh.log("taskbar: guard unavailable, leaving Windows' taskbar up");
         return false;
     }
-    let hidden = began.elapsed();
-    let guarded = shell::spawn_guard(&file);
-    let guard = began.elapsed() - hidden;
-    let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-    let thread = crate::spawn_named("taskbar host", move || run(strip, ready_tx));
-    match ready_rx.recv_timeout(Duration::from_secs(3)) {
-        Ok(hwnd) => *HOST.lock().unwrap() = Some(MessageWindow { hwnd, thread }),
-        Err(_) => sh.log("taskbar: its thread did not start"),
+    let guard = began.elapsed();
+    if let Err(e) = shell::hide(&file) {
+        sh.log(&format!("taskbar: could not write taskbar.json ({})", e.kind()));
+        return false;
+    }
+    let hidden = began.elapsed() - guard;
+    let pending = slot.clone();
+    let saved = file.clone();
+    let started = start_host(Duration::from_secs(3), move |ready| run(strip, ready), move || {
+        let restored = shell::restore(&saved);
+        let told = systray::handed_back();
+        log(&format!("host start cancelled: Windows' taskbar restored: {restored}, tray handed back: {told}"));
+        drop(pending);
+    });
+    match started {
+        Ok(Ok(window)) => *HOST.lock().unwrap() = Some(window),
+        Ok(Err(e)) => {
+            if e == RecvTimeoutError::Timeout {
+                // No appbar messages until the late Shell_TrayWnd is gone.
+                shell::show_bars_async();
+            }
+            sh.log(&format!("taskbar: its thread did not start ({e})"));
+            return false;
+        }
+        Err(e) => {
+            let restored = shell::restore(&file);
+            sh.log(&format!("taskbar: could not start its thread ({}), Windows' taskbar restored: {restored}", e.kind()));
+            return false;
+        }
     }
     let host = began.elapsed() - hidden - guard;
     sh.log(&format!("taskbar: Windows' put away; guard started: {guarded} (put away {} ms, guard {} ms, host {} ms)", hidden.as_millis(), guard.as_millis(), host.as_millis()));

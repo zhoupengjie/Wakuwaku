@@ -4980,6 +4980,7 @@ dependencies = [
 name = "waku-desktop"
 version = "0.4.5"
 dependencies = [
+ "serde",
  "serde_json",
  "waku-foundation",
 ]

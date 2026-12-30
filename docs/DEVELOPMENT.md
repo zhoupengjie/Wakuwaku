@@ -156,6 +156,7 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
       src/desk/           桌面窗口层级、鼠标穿透、键盘钩子，Windows 消息线程和 macOS 主队列调用
       src/backplate.rs    亚克力底板原生窗口、DWM 模糊、显示和淡出
     desktop/              桌面交互状态和布局计算。只依赖基础类型和 JSON，不访问真实窗口
+      src/hybrid/         原生界面的共享消息、管道边界、屏幕布局、电源预算与显卡交接状态机。没有窗口或设备依赖
       src/screen.rs       工作区、主屏、跨屏坐标和窗口约束
       src/pet.rs          宠物窗口、面板空间、步行和飞行动画
       src/shortcuts.rs    快捷键解析和冲突检测
@@ -196,6 +197,8 @@ src-tauri/                  Cargo 工作区，默认包仍为桌面程序 wakuwa
     main.rs               桌面入口，组装各模块
     launch.rs             先分发守护进程、传感器和 Agent Hook，桌面进程取得独占端口再启动
     desktop.rs            Tauri 运行时、页面资源、服务启动顺序、首次运行和退出清理
+    hybrid/               Windows 混合预览。mod.rs 连接服务，controller.rs 管理窗口和交接，controller/compose.rs 构建画面，controller/input.rs 核验输入，controller/output.rs 异步查询显示器所属显卡
+                          scene.rs 将会话、待办和托盘映射到画面，worker.rs 管理子进程和匿名管道，mailbox.rs 合并更新，power.rs 和 press.rs 监听电源与面板外的点击
     lhm_setup.rs          监控安装所需的设置变更和对话框窗口句柄
     shared.rs             桌面宿主 Shared 的初始化、窗口状态、服务实例和 Tauri 状态查询
     shared/               宿主的页面快照（pages）、事件分发（events）、设置副作用（preferences）、窗口与显示器（windows）、全屏与回家（visibility）、静默（idle）、开机启动与退出（lifecycle）
@@ -238,7 +241,10 @@ scripts/check-workspace.mjs  检查工作区依赖方向、桌面入口、无界
 scripts/make-icons.js     画图标（node + ImageMagick），输出提交在 src-tauri/icons
 scripts/build-mac.sh      将 macOS 可执行文件、图标和 Info.plist 封装为 Wakuwaku.app
 scripts/build-release.ps1 编译发布用的 exe，不带本机路径（见「构建和运行」）；scripts/gitee-release.ps1 把发布复制到 Gitee
+scripts/build-hybrid-windows.ps1  用独立的编译目录打包 Windows x64 混合预览，保留经典入口和两个渲染子进程
 tools/gpui-island/        独立的 GPUI 灵动岛回放工具，使用 Codex 样本和她的会话逻辑。构建与操作见该目录的 README，不参与正式应用的打包。
+tools/native-ui/          Windows 预览的独立 Rust 工作区。client/ 负责读写消息，resident/ 用 CPUI 画常驻栏和折叠岛，panel/ 用 GPUI 画会话、确认和快速设置
+  vendor/gpui_renderer_d3d11/  仅供该工作区使用的 Windows 渲染器，按显示器选显卡并提交透明窗口。改动和许可证见目录内的 README.md 和 LICENSE-APACHE
 test/                     页面的单元测试（.ts，node --test 直接跑，不需要 npm install；tsconfig.json 带 Node 的类型，stripped.ts 是取页面文件去掉类型后的样子）；fake-imap.cjs、fake-smtp.cjs 是试邮件用的假 IMAP、SMTP 服务器；fake-relay.cjs 是假的崩溃报告中转；fake-lhm.cjs 是假的 LibreHardwareMonitor 网页服务器
 test/fixtures/replay/     重放测试（replay.rs）：<名字>.json 是一家 agent 的一串事件，<名字>.out.json 是每一步的消息和之后的会话；改了 agent 那边的代码，结果变了测试就报出是哪一步。有意改变时 REPLAY_BLESS=1 cargo test replay 重写，再看 git diff
 relay/                    崩溃报告中转（Cloudflare Worker → GitHub issue；阿里云函数计算 → Gitee issue），部署步骤在 relay/README.md

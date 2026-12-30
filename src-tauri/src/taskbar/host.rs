@@ -60,12 +60,16 @@ impl Host for Shared {
     }
 
     fn keyboard(&self, on: bool) -> bool {
+        #[cfg(all(windows, feature = "hybrid"))]
+        if crate::hybrid::active() { return crate::hybrid::keyboard(on); }
         let Some(win) = self.app.get_webview_window("island") else { return false };
         self.set_keyboard(&win, on);
         true
     }
 
     fn main_windows(&self, all: &Value) -> Value {
+        #[cfg(all(windows, feature = "hybrid"))]
+        if crate::hybrid::active() { return crate::hybrid::buttons(self, all); }
         bars::for_main(self, all)
     }
 
@@ -108,6 +112,8 @@ impl Host for Shared {
     }
 
     fn publish(&self, event: Event<'_>) {
+        #[cfg(all(windows, feature = "hybrid"))]
+        if crate::hybrid::shell_event(&event) { return; }
         match event {
             Event::Windows(list, delivery) => {
                 let _ = self.app.emit_to("island", "taskbar:windows", self.main_windows(list));

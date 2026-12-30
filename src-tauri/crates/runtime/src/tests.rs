@@ -93,6 +93,32 @@ fn codex_waits_at_most_a_minute_and_releases_the_request_once() {
 }
 
 #[test]
+fn an_agent_answer_cannot_race_past_her_deadline() {
+    for (sent, accepted) in [(1_099, true), (1_100, false), (1_101, false)] {
+        let prompts = Prompts::default();
+        let (send, got) = mpsc::channel();
+        let event = json!({"hook_event_name":"PermissionRequest","session_id":"test",
+            "tool_name":"Bash","tool_input":{"command":"echo ok"}});
+        let id = prompts.hold(None, event, Box::new(move |v| {
+            none_held("timed hook reply");
+            send.send(v).unwrap();
+        }), 100, Some(1)).unwrap();
+        let (answered, expired) = prompts.answer_at(id, &json!({"action":"allow"}), "no", sent);
+        assert_eq!(answered, accepted);
+        assert_eq!(expired, if accepted { vec![] } else { vec![id] });
+        let reply = got.try_recv().unwrap().unwrap();
+        if accepted {
+            assert_eq!(reply["hookSpecificOutput"]["decision"]["behavior"], "allow");
+        } else {
+            assert_eq!(reply, json!({}));
+        }
+        assert!(prompts.agents_empty());
+        assert!(!prompts.dismiss(id));
+        assert!(got.try_recv().is_err());
+    }
+}
+
+#[test]
 fn returning_a_dsh_prompt_to_its_window_has_one_effect() {
     let prompts = Prompts::default();
     let event = json!({

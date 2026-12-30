@@ -9,6 +9,11 @@ impl Shared {
     // apply_visibility); it had them even while her capsule on another
     // display showed (the test session, 2026-10-13).
     pub fn asks_seen(&self) -> bool {
+        #[cfg(all(windows, feature = "hybrid"))]
+        if crate::hybrid::active() {
+            // Even if she may float above a game, the taskbar always yields.
+            return self.is_visible() && island::is_shown(self) && island::home_area(self).is_some();
+        }
         self.is_visible() || (!self.hidden.load(Ordering::SeqCst) && !self.config().dnd && self.is_fullscreen() && bars::any_shown())
     }
 
@@ -62,6 +67,14 @@ impl Shared {
     pub fn apply_visibility(self: &Arc<Self>) {
         pet::apply_visibility(self);
         island::apply_visibility(self);
+        self.release_unseen_prompts();
+        tray::refresh(self);
+        // Back in sight: the pomodoro's count and the dev servers at their
+        // own pace again, not the slower one kept while unseen.
+        plugins::wake();
+    }
+
+    pub(crate) fn release_unseen_prompts(&self) {
         // Out of sight, nobody can answer here: the terminal has them.
         if !self.asks_seen() {
             let n = self.services.runtime.prompts.dismiss_all();
@@ -82,10 +95,6 @@ impl Shared {
                 self.push_asks();
             }
         }
-        tray::refresh(self);
-        // Back in sight: the pomodoro's count and the dev servers at their
-        // own pace again, not the slower one kept while unseen.
-        plugins::wake();
     }
 
     pub fn set_hidden(self: &Arc<Self>, is_hidden: bool) {

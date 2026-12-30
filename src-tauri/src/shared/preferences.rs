@@ -42,6 +42,8 @@ impl Shared {
         // Her taskbar on the other displays: its material, its buttons' alignment, her language (bars.rs).
         bars::refresh(self);
         // The desktop's widgets: made or gone as the layout says, told the rest (desk/).
+        #[cfg(all(windows, feature = "hybrid"))]
+        if crate::hybrid::refresh() { return; }
         desk::sync(self);
         if refresh.top {
             island::keep_on_top(self);

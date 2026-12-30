@@ -86,7 +86,9 @@ fn location() -> Option<PathBuf> {
 }
 
 pub fn requested(sh: &Shared) -> bool {
-    if !std::env::args_os().any(|a| a == "--hybrid") {
+    // Only the hybrid build reaches this function. Explorer and login
+    // shortcuts pass no UI flags. Existing --hybrid launchers still work.
+    if std::env::args_os().skip(1).any(|a| a == "--classic") {
         return false;
     }
     if !supported(sh) {

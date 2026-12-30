@@ -16,7 +16,7 @@ impl Host for Shared {
     fn accepts_release(&self) -> bool { cfg!(feature = "mail") && !cfg!(all(windows, feature = "hybrid")) }
     #[cfg(all(windows, feature = "hybrid"))]
     fn restart_flags(&self) -> &'static [&'static str] {
-        if crate::hybrid::active() { &["--hybrid"] } else { &[] }
+        if crate::hybrid::active() { &["--hybrid"] } else { &["--classic"] }
     }
     fn is_visible(&self) -> bool { Shared::is_visible(self) }
     fn lang(&self) -> &'static str { Shared::lang(self) }

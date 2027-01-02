@@ -81,6 +81,7 @@ export function barPage() {
     material: string
     lang: string
     dock?: boolean
+    taskbarOrder?: string[] | null
     clearWhen?: string
     filled?: boolean
     asks?: { n: number; kind?: string }
@@ -495,6 +496,14 @@ export function barPage() {
     popFor = null
     call('barpop_hide')
   }
+  // Only her dock shares the main taskbar's order. The other displays
+  // show their own sets of windows in the order Windows sends them.
+  const dragging = Presses.dragApps(wins, {
+    order: () => isDock() ? state.taskbarOrder ?? [] : null,
+    save: taskbarOrder => call('settings_set', { patch: { taskbarOrder } }),
+    closePop,
+    isSide,
+  })
   // Another's list open: this button's only once the pointer has been on it
   // as long as Windows' own taskbar waits, and not while it is on its way
   // up into the list (aim.ts, zhoupengjie/Wakuwaku#56), as on the main
@@ -508,7 +517,7 @@ export function barPage() {
     const key = aim.key()
     const node = key == null ? null : [...wins.querySelectorAll('[data-app]')].find(n => n.dataset.app === key)
     const app = node && appOf(key)
-    if (!app || menuUp || popFor?.kind === 'menu' || !(app.windows || []).length) return
+    if (!app || dragging() || menuUp || popFor?.kind === 'menu' || !(app.windows || []).length) return
     const wait = aim.due(aimList(), performance.now())
     if (wait === null) return
     if (wait === 0) return openPop(node!, 'list')

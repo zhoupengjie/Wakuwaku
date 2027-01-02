@@ -20,11 +20,11 @@ type PopAt = { left?: number; top?: number }
 
 export function winlistPart(core: IslandCore) {
   const {
-    st, pieces, across, along, body, crossHi, crossLo, el, hi, home, isOn, isSide, island, len, lo, t, tbEdge,
+    st, pieces, el, home, isOn, isSide, island, t, tbEdge,
   } = core
   const { barRest, windowsBox } = pieces.right
   const {
-    appOf, appOrder, closePop, isExplorer, openPop, orderedApps, pop, popReach,
+    appOf, appOrder, closePop, isExplorer, openPop, pop, popReach,
   } = pieces.glide
 
   function drawPop() {
@@ -247,11 +247,6 @@ export function winlistPart(core: IslandCore) {
   windowsBox.addEventListener('click', e => {
     if (!appOf((e.target as HTMLElement).closest('[data-app]')?.dataset.app)) return
     e.stopPropagation()
-    // The end of a drag, not a press.
-    if (winDragged) {
-      winDragged = false
-      return
-    }
     pressAt(e)
   })
   windowsBox.addEventListener('auxclick', e => {
@@ -268,95 +263,15 @@ export function winlistPart(core: IslandCore) {
     e.stopPropagation()
     pressAt(e)
   })
-  // A program's button dragged along the taskbar: put where it is let go
-  // among the others, before the one under the pointer (after it past its
-  // middle), the order kept (taskbarOrder). { app, x, y, ghost } while held.
-  let winPress: { app: string; x: number; y: number; ghost: HTMLImageElement | null } | null = null
-  let winDragged = false
-  windowsBox.addEventListener('pointerdown', e => {
-    const key = (e.target as HTMLElement).closest('[data-app]')?.dataset.app
-    if (e.button !== 0 || !key) return
-    winPress = { app: key, x: e.clientX, y: e.clientY, ghost: null }
-  })
-  windowsBox.addEventListener('pointermove', e => {
-    if (!winPress) return
-    // Let go of off the buttons before a drag began: nothing held now.
-    if (!(e.buttons & 1)) return cancelWinDrag()
-    if (!winPress.ghost && Math.hypot(e.clientX - winPress.x, e.clientY - winPress.y) > 6) {
-      // Held from here on, wherever the pointer goes; only now, for a
-      // captured press clicks on the box, not on its button.
-      try {
-        windowsBox.setPointerCapture(e.pointerId)
-      } catch {}
-      const from = windowsBox.querySelector<HTMLImageElement>(`[data-app="${CSS.escape(winPress.app)}"] img`)
-      winPress.ghost = el('img', 'tghost')
-      if (from) winPress.ghost.src = from.src
-      body.append(winPress.ghost)
-      body.classList.add('win-dragging')
+  const dragging = Presses.dragApps(windowsBox, {
+    order: appOrder,
+    save: taskbarOrder => pet.settings.set({ taskbarOrder }),
+    closePop: () => {
       clearTimeout(st.popTimer)
       closePop()
-    }
-    if (winPress.ghost) {
-      Object.assign(winPress.ghost.style, { left: `${e.clientX - 10}px`, top: `${e.clientY - 10}px` })
-      markWinDrop(winDropAt(e.clientX, e.clientY, winPress.app))
-    }
+    },
+    isSide,
   })
-  windowsBox.addEventListener('pointerup', e => {
-    const press = winPress
-    winPress = null
-    if (!press?.ghost) return
-    press.ghost.remove()
-    body.classList.remove('win-dragging')
-    markWinDrop(null)
-    // The click that follows the release is the drag's.
-    winDragged = true
-    setTimeout(() => (winDragged = false), 0)
-    const drop = winDropAt(e.clientX, e.clientY, press.app)
-    if (!drop) return
-    const order = appOrder()
-    for (const a of orderedApps()) if (!order.includes(a.app)) order.push(a.app)
-    order.splice(order.indexOf(press.app), 1)
-    order.splice(order.indexOf(drop.target) + (drop.after ? 1 : 0), 0, press.app)
-    pet.settings.set({ taskbarOrder: order.slice(0, 200) })
-  })
-  // Cancelled, or the pointer let go of before the button came up (the
-  // window letting the mouse through once it left the taskbar): no drop.
-  const cancelWinDrag = () => {
-    winPress?.ghost?.remove()
-    winPress = null
-    body.classList.remove('win-dragging')
-    markWinDrop(null)
-  }
-  windowsBox.addEventListener('pointercancel', cancelWinDrag)
-  windowsBox.addEventListener('lostpointercapture', () => winPress && cancelWinDrag())
-
-  // Where a dragged button would land at (x, y): beside the button whose
-  // span holds x (past the last, after it); null when let go off the
-  // taskbar, or on itself.
-  function winDropAt(x: number, y: number, key: string) {
-    const strip = windowsBox.getBoundingClientRect()
-    const [a, c] = [along(x, y), across(x, y)]
-    if (c < crossLo(strip) - 24 || c > crossHi(strip) + 24) return null
-    const buttons = [...windowsBox.querySelectorAll('[data-app]')]
-    const self = buttons.find(b => b.dataset.app === key)
-    const r0 = self?.getBoundingClientRect()
-    if (r0 && a >= lo(r0) && a <= hi(r0)) return null
-    const others = buttons.filter(b => b !== self)
-    if (!others.length) return null
-    for (const b of others) {
-      const r = b.getBoundingClientRect()
-      if (a < hi(r)) return { target: b.dataset.app!, after: a > lo(r) + len(r) / 2, slot: b }
-    }
-    const last = others[others.length - 1]
-    return { target: last.dataset.app!, after: true, slot: last }
-  }
-
-  let winMarked: HTMLElement | null = null
-  function markWinDrop(drop: { after: boolean; slot: HTMLElement } | null) {
-    if (winMarked) winMarked.classList.remove('drop-before', 'drop-after')
-    winMarked = drop?.slot || null
-    if (winMarked) winMarked.classList.add(drop!.after ? 'drop-after' : 'drop-before')
-  }
 
   // The pointer resting on a running program's button: its windows. With
   // another's list open, only once it has been on this button as long as
@@ -368,7 +283,7 @@ export function winlistPart(core: IslandCore) {
   function aimPop() {
     clearTimeout(st.popTimer)
     const app = appOf(aim.key())
-    if (!app || winPress?.ghost || menuUp || st.popFor?.kind === 'menu' || !(app.windows || []).length) return
+    if (!app || dragging() || menuUp || st.popFor?.kind === 'menu' || !(app.windows || []).length) return
     const wait = aim.due(aimList(), performance.now())
     if (wait === null) return
     if (wait === 0) return openPop(app.app, 'list')

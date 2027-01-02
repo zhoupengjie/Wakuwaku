@@ -759,10 +759,33 @@ body {
 
 .b-dock #wins {
   gap: 2px;
+  touch-action: none;
 }
 
 .b-dock .win {
   width: 40px;
+}
+
+/* The icon under the pointer and the edge it will land on (presses.ts). */
+.b-dock .tghost {
+  position: fixed;
+  z-index: 10;
+  width: 20px;
+  height: 20px;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.b-dock.win-dragging .hdrop {
+  opacity: 0;
+}
+
+.b-dock .win.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent, #5e9bff);
+}
+
+.b-dock .win.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent, #5e9bff);
 }
 
 .b-dock #lead,

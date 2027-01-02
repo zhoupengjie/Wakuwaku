@@ -528,6 +528,11 @@
     // Split, the dock on her display (bars.rs refresh): along the foot, its
     // keys if set so, the desktop's picture from its window's corner.
     const dock = world.edge === 'split'
+    const taskbarOrder = dock ? c.taskbarOrder || [] : null
+    const rank = a => {
+      const i = taskbarOrder.indexOf(a.app)
+      return i < 0 ? Infinity : i
+    }
     return {
       dock,
       keys: dock && c.splitKeys === 'dock',
@@ -536,7 +541,8 @@
       acrylic: false,
       // Windows' own picture of the Recycle Bin is not here: a plain one.
       bin: dock ? { full: false, png: BIN_PICTURE } : null,
-      windows: world.windows,
+      taskbarOrder,
+      windows: taskbarOrder?.length ? [...world.windows].sort((a, b) => rank(a) - rank(b)) : world.windows,
       look: look(),
       edge: dock ? 'bottom' : world.edge,
       align: c.taskbarAlign,
@@ -1171,6 +1177,7 @@
       later(() => {
         emit('settings:changed', snapshot())
         if (role === 'island') emit('pet:update', payload())
+        if (role === 'bar' && p.taskbarOrder) push()
       })
       return snapshot()
     },

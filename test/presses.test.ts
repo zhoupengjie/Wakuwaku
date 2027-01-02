@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { pressOf, nextWindow, DRAG_HOLD_MS } from '../src/pet/presses.ts'
+import { pressOf, nextWindow, movedOrder, DRAG_HOLD_MS } from '../src/pet/presses.ts'
 
 const click = { type: 'click', button: 0 }
 const middle = { type: 'auxclick', button: 1 }
@@ -9,6 +9,28 @@ const none = { shift: false, ctrl: false }
 const shift = { shift: true, ctrl: false }
 const ctrl = { shift: false, ctrl: true }
 const both = { shift: true, ctrl: true }
+
+test('dragging on the dock or taskbar keeps absent programs and adds new buttons in view order', () => {
+  const saved = ['a', 'closed', 'b']
+  const visible = ['a', 'b', 'c', 'd']
+  assert.deepEqual(movedOrder(saved, visible, 'a', 'c', true), ['closed', 'b', 'c', 'a', 'd'])
+  assert.deepEqual(movedOrder(saved, visible, 'd', 'a', false), ['d', 'a', 'closed', 'b', 'c'])
+  assert.deepEqual(saved, ['a', 'closed', 'b'])
+})
+
+test('dropping on itself or losing a button during a drag leaves the order alone', () => {
+  const visible = ['a', 'b']
+  assert.equal(movedOrder([], visible, 'a', 'a', true), null)
+  assert.equal(movedOrder([], visible, 'gone', 'b', false), null)
+  assert.equal(movedOrder([], visible, 'b', 'gone', false), null)
+})
+
+test('a full taskbarOrder still has room to move a new button to the end', () => {
+  const saved = Array.from({ length: 200 }, (_, i) => String(i))
+  const order = movedOrder(saved, ['199', 'new', 'last'], 'new', 'last', true)
+  assert.equal(order?.length, 200)
+  assert.deepEqual(order?.slice(-3), ['199', 'last', 'new'])
+})
 
 test('a plain press is a press, whatever the program has open', () => {
   for (const open of [0, 1, 3] as any[]) assert.equal(pressOf(click, none, open), 'press', open)

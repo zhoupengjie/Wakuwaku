@@ -1175,6 +1175,8 @@ pub fn refresh(sh: &Shared) {
             "islandLook": sh.config().island_look.clone(),
             "lang": sh.lang(),
             "sf": sf,
+            // Keep the places of apps not on the dock when dragging one that is.
+            "taskbarOrder": dock.then_some(&order),
             "windows": if dock { docked.clone() } else { buttons_for(&all, mon, false, spread) },
             "asks": asks,
             "sprite": sprite.as_ref().map(|p| p.url()),

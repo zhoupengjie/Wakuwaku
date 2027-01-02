@@ -42,6 +42,113 @@ function nextWindow<W extends { id: unknown; front?: boolean }>(windows: W[] | n
 // as on Windows' own.
 const DRAG_HOLD_MS = 500
 
+// Keep places for programs not running, and add new ones as they came.
+// At the settings limit, make room for the buttons actually on the strip.
+function movedOrder(saved: string[], visible: string[], key: string, target: string, after: boolean) {
+  if (key === target || !visible.includes(key) || !visible.includes(target)) return null
+  const order = [...new Set([...saved, ...visible])].filter(k => k !== key)
+  order.splice(order.indexOf(target) + Number(after), 0, key)
+  let spare = 200 - visible.length
+  return order.filter(k => visible.includes(k) || spare-- > 0).slice(0, 200)
+}
+
+// A program dragged along her taskbar or dock. A null order leaves the
+// buttons alone (a strip on another display).
+function dragApps(box: HTMLElement, options: {
+  order: () => string[] | null
+  save: (order: string[]) => void
+  closePop: () => void
+  isSide: () => boolean
+}) {
+  const doc = box.ownerDocument
+  let press: { id: number; key: string; x: number; y: number; icon?: string } | null = null
+  let ghost: HTMLImageElement | null = null
+  let marked: HTMLElement | null = null
+  let dragged = false
+
+  // Within one button, its nearer edge. At the exact middle, take the
+  // far edge so dragging centre to centre moves by a whole button.
+  function dropAt(e: PointerEvent, key: string) {
+    const side = options.isSide()
+    const strip = box.getBoundingClientRect()
+    const across = side ? e.clientX - strip.left : e.clientY - strip.top
+    if (across < -24 || across > (side ? strip.width : strip.height) + 24) return null
+    const along = side ? e.clientY : e.clientX
+    const buttons = [...box.querySelectorAll<HTMLElement>('[data-app]')]
+    const from = buttons.findIndex(b => b.dataset.app === key)
+    if (from < 0) return null
+    for (const [i, slot] of buttons.entries()) {
+      const r = slot.getBoundingClientRect()
+      const end = side ? r.bottom : r.right
+      if (along > end && i < buttons.length - 1) continue
+      if (i === from) return null
+      const mid = end - (side ? r.height : r.width) / 2
+      return { slot, after: along > mid || (along === mid && i > from), buttons }
+    }
+    return null
+  }
+
+  function mark(drop: ReturnType<typeof dropAt>) {
+    marked?.classList.remove('drop-before', 'drop-after')
+    marked = drop?.slot ?? null
+    if (drop) drop.slot.classList.add(drop.after ? 'drop-after' : 'drop-before')
+  }
+  function cancel() {
+    press = null
+    ghost?.remove()
+    ghost = null
+    doc.body.classList.remove('win-dragging')
+    mark(null)
+  }
+  box.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !e.isPrimary || options.order() === null) return
+    const node = (e.target as Element).closest<HTMLElement>('[data-app]')
+    if (!node?.dataset.app) return
+    press = { id: e.pointerId, key: node.dataset.app, x: e.clientX, y: e.clientY, icon: node.querySelector<HTMLImageElement>('img')?.src }
+  })
+  box.addEventListener('pointermove', e => {
+    if (press?.id !== e.pointerId) return
+    if (!(e.buttons & 1)) return cancel()
+    if (!ghost) {
+      if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 6) return
+      // Capture only now: a plain click must reach the button itself.
+      try {
+        box.setPointerCapture(e.pointerId)
+      } catch {
+        return cancel()
+      }
+      ghost = doc.createElement('img')
+      ghost.className = 'tghost'
+      if (press.icon) ghost.src = press.icon
+      doc.body.append(ghost)
+      doc.body.classList.add('win-dragging')
+      options.closePop()
+    }
+    ghost.style.left = `${e.clientX - 10}px`
+    ghost.style.top = `${e.clientY - 10}px`
+    mark(dropAt(e, press.key))
+  })
+  box.addEventListener('pointerup', e => {
+    if (press?.id !== e.pointerId) return
+    if (!ghost) return cancel()
+    const { key } = press
+    const drop = dropAt(e, key)
+    cancel()
+    dragged = true
+    setTimeout(() => (dragged = false), 0)
+    const saved = options.order()
+    if (!drop || !saved) return
+    const order = movedOrder(saved, drop.buttons.map(b => b.dataset.app!), key, drop.slot.dataset.app!, drop.after)
+    if (order) options.save(order)
+  })
+  box.addEventListener('click', e => {
+    if (dragged) e.stopImmediatePropagation()
+  }, true)
+  box.addEventListener('pointercancel', e => { if (press?.id === e.pointerId) cancel() })
+  box.addEventListener('lostpointercapture', e => { if (e.target === box && press?.id === e.pointerId) cancel() })
+  return () => !!ghost
+}
+
 // A button pressed in under the pointer and springing back as it is let
 // go, as Windows 11's taskbar buttons are (the user, 2026-11-04: "a click
 // shrinks it, springy, then it grows back"): what `selector` finds in
@@ -93,4 +200,4 @@ function pressIn(root: HTMLElement, selector: string) {
   for (const type of ['pointerup', 'pointercancel', 'blur']) view.addEventListener(type, letGo, true)
 }
 
-export { pressOf, nextWindow, pressIn, CYCLED_MS, DRAG_HOLD_MS, PRESS_MIN_MS }
+export { pressOf, nextWindow, pressIn, dragApps, movedOrder, CYCLED_MS, DRAG_HOLD_MS, PRESS_MIN_MS }
